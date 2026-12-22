@@ -27,8 +27,8 @@ function why(p, i, v, pin, val) {
   return '';
 }
 const refName = r => r === undefined ? '?' : r.replace(/\.(Y|0)$/, '').replace(/^F(\d)\.Q$/, 'Q$1').replace(/^F(\d)\.Qn$/, '~Q$1').replace('.Qn', '.~Q');
-const toText = doc => Object.values(doc.parts).map(p => { const T = TYPES[p.t], skip = new Set(['id', 't', 'x', 'y', 'in', 'n', 'cur', 'stuck', 'hidden']); if (!T.gate && p.t !== 'BUS') skip.delete('n');
-  return [p.id, p.t, p.x, p.y, ...(T.gate || p.t === 'BUS' ? Array.from({ length: p.n }, (_, k) => p.in['a' + k] || '_') : Object.entries(p.in).filter(e => e[1]).map(([k, v]) => k + '=' + v)), ...Object.keys(p).filter(k => !skip.has(k) && p[k] !== undefined && p[k] !== '').map(k => `-${k}=${Array.isArray(p[k]) ? p[k].join(',') : String(p[k]).replace(/ /g, '_')}`)].join(' '); }).join('\n');
+const toText = doc => [...(doc.notes || []).map(t => t.k ? `& ${t.k} ${t.x} ${t.y} ${t.y2} ${t.l}` : `% ${t.x} ${t.y} ${t.w} ${t.h} ${t.l}`), ...(doc.rails || []).map(r => `@${r.net}${r.opt ? ':' + r.opt : ''} ${r.pts.map(q => q.join(',')).join(' ')}`), ...Object.values(doc.parts).map(p => { const T = TYPES[p.t], skip = new Set(['id', 't', 'x', 'y', 'in', 'n', 'cur', 'stuck', 'hidden']); if (!T.gate && p.t !== 'BUS') skip.delete('n');
+  return [p.id, p.t, p.x, p.y, ...(T.gate || p.t === 'BUS' ? Array.from({ length: p.n }, (_, k) => p.in['a' + k] || '_') : Object.entries(p.in).filter(e => e[1]).map(([k, v]) => k + '=' + v)), ...Object.keys(p).filter(k => !skip.has(k) && p[k] !== undefined && p[k] !== '').map(k => `-${k}=${Array.isArray(p[k]) ? p[k].join(',') : String(p[k]).replace(/ /g, '_')}`)].join(' '); })].join('\n');
 const mkDoc = (text, init) => { const d = parse(text); d.init = init; for (const p of Object.values(d.parts)) for (const k in p.in) if (p.in[k] === '_') delete p.in[k]; return d; };
 
 class Lab {
@@ -44,6 +44,7 @@ class Lab {
       <details class="more"><summary class="b">Още</summary><div>
         <label class="sl">Период на такта <input type="range" data-i="period" min="100" max="2000" step="50"><output></output></label>
         <label>Символи <select data-i="style"><option value="book">като в учебника</option><option value="ansi">ANSI</option><option value="iec">IEC</option></select></label>
+        <label class="chk"><input type="checkbox" data-i="ids"> Имена на елементите</label>
         <label class="chk"><input type="checkbox" data-i="unknown"> Неизвестно начално състояние (X)</label>
         <button data-a="fault" class="b">Скрий повреда за търсене</button>
         <button data-a="svg" class="b">Изтегли чертежа (SVG)</button>
@@ -59,6 +60,7 @@ class Lab {
     this.scope = new Scope($('canvas', root), $('.scope .info', root));
     root.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) this.act(b.dataset.a); const p = e.target.closest('[data-p]'); if (p) this.preset(+p.dataset.p); });
     root.addEventListener('input', e => { const k = e.target.dataset.i; if (k) this.opt(k, e.target); });
+    $('[data-i=ids]', root).checked = store.get('ids', false); $('.canvas', root).classList.toggle('ids', store.get('ids', false));
     $('[data-i=style]', root).value = this.sch.style; $('[data-i=period]', root).value = this.period; $('[data-i=speed]', root).value = this.s2p(this.speed);
     this.pointer(); this.load(text); this.labels();
     this.raf = requestAnimationFrame(this.loop = t => { this.tick(t); if (root.isConnected) this.raf = requestAnimationFrame(this.loop); });
@@ -70,7 +72,7 @@ class Lab {
     this.clk = Object.values(this.doc.parts).find(p => p.clk);
     const v = keep && this.sch.view; this.sch.draw(this.doc, this.lesson.tags || []); if (v && this.edit) { this.sch.view = v; this.sch.box(); }
     this.power();
-    $('.clkg', this.root).hidden = !this.clk; $('.presets', this.root).innerHTML = (this.lesson.presets || []).map((p, i) => `<button class="chip" data-p="${i}">${html(p.n)}</button>`).join('');
+    $('.clkg', this.root).hidden = !this.clk; $('.presets', this.root).innerHTML = (this.lesson.presets || []).map((p, i) => `<button class="chip" data-p="${i}"><span>${html(p.n)}</span></button>`).join('');
   }
   power() {
     this.queue = []; this.running = false; this.log = []; this.over = 0;
@@ -95,6 +97,7 @@ class Lab {
   }
   opt(k, e) {
     if (k === 'speed') { this.speed = 10 * 1000 ** (e.value / 100); store.set('speed', this.speed); } if (k === 'period') { this.period = +e.value; store.set('period', this.period); }
+    if (k === 'ids') { store.set('ids', e.checked); $('.canvas', this.root).classList.toggle('ids', e.checked); }
     if (k === 'style') { this.sch.style = e.value; store.set('style', e.value); const v = this.sch.view; this.sch.draw(this.doc, this.lesson.tags || []); this.sch.view = v; this.sch.box(); this.sch.sync(this.eng); this.mark(); } if (k === 'unknown') { this.unknown = e.checked; this.power(); } this.labels();
   }
   act(a) {

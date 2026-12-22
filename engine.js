@@ -37,10 +37,11 @@ const TYPES = {
   AND: gate(andN, 'И'), NAND: gate(andN, 'И-НЕ', 1), OR: gate(orN, 'ИЛИ'), NOR: gate(orN, 'ИЛИ-НЕ', 1),
   XOR: gate(xorN, 'Изключващо ИЛИ'), XNOR: gate(xorN, 'Изключващо ИЛИ-НЕ', 1),
   NOT: gate(a => a[0] > 1 ? X : a[0], 'НЕ (инвертор)', 1), BUF: gate(a => a[0] > 1 ? X : a[0], 'Буфер'),
-  TRI: { name: 'Буфер с три състояния', pins: () => ({ L: 'A,EN', R: 'Y', T: '', B: '' }), w: 7, td: 10, eval: i => ({ Y: i.EN === 0 ? Z : i.EN === 1 ? (i.A > 1 ? X : i.A) : X }) },
+  TRI: { name: 'Буфер с три състояния', sw: 1, td: 10, eval: (i, s, p) => ({ Y: i.EN === (p.en0 ? 1 : 0) ? Z : i.EN < 2 ? (i.A > 1 ? X : p.inv ? inv(i.A) : i.A) : X }) },
+  OC: { ...gate(a => a[0], 'Буфер с отворен колектор'), eval: i => ({ Y: i.a[0] === 0 ? 0 : i.a[0] === 1 ? Z : X }) },
   BUS: { name: 'Обща шина', td: 1, w: 4, pins: p => ({ L: names('a', p.n || 2), R: 'Y', T: '', B: '' }),
     eval: (i, s, p) => { const a = pick(i, 'a', p.n || 2).filter(v => v !== Z); return { Y: !a.length ? p.pull ? 1 : Z : a.every(v => v === a[0]) ? a[0] : X }; } },
-  KEY: { name: 'Ключ', td: 5, w: 7, pins: () => ({ L: 'A,EN', R: 'Y', T: '', B: '' }), eval: i => ({ Y: i.EN === 1 ? i.A : i.EN === 0 ? Z : X }) },
+  KEY: { name: 'Ключ', td: 5, sw: 1, eval: i => ({ Y: i.EN === 1 ? i.A : i.EN === 0 ? Z : X }) },
 
   NM: { name: 'N-канален MOS транзистор', td: 5, w: 7, pins: () => ({ L: 'A,G', R: 'Y', T: '', B: '' }), eval: i => ({ Y: i.G === 1 ? i.A : i.G === 0 ? Z : X }) },
   PM: { name: 'P-канален MOS транзистор', td: 5, w: 7, pins: () => ({ L: 'A,~G', R: 'Y', T: '', B: '' }), eval: i => ({ Y: i.G === 0 ? i.A : i.G === 1 ? Z : X }) },
@@ -74,7 +75,9 @@ const TYPES = {
       return { ...put('A', bits(7 - k, 3)), GS: 0, EO: 1 };
     } },
   MUX: { name: 'Мултиплексор', td: 25, w: 9, pins: p => ({ L: names('X', 1 << p.n) + ',,' + names('A', p.n) + (p.en ? ',~E' : ''), R: 'Y' + (p.qn ? ',~Yn' : ''), T: '', B: '' }),
-    eval(i, s, p) { const k = num(pick(i, 'A', p.n)), off = p.en ? i.E : 0, y = off === 1 ? 0 : k === null || off > 1 ? X : i['X' + k] > 1 ? X : i['X' + k]; return { Y: y, Yn: inv(y) }; } },
+    eval(i, s, p) { const k = num(pick(i, 'A', p.n)), off = p.en ? i.E : 0, y = off === 1 ? 0 : k === null || off > 1 ? X : i['X' + k] > 1 ? X : i['X' + k] ?? 0; return { Y: y, Yn: inv(y) }; } },
+  MXB: { name: 'Магистрален мултиплексор 3×(8×1)', td: 25, w: 9, pins: () => ({ L: range(8).flatMap(k => range(3).map(j => `q${7 - k}${j}`)).join(',') + ',A0,A1,A2', R: 'Y0,Y1,Y2', T: '', B: '' }), nm: id => id[0] === 'q' ? 'X' + id[1] : 0,
+    eval(i) { const k = num(pick(i, 'A', 3)); return put('Y', range(3).map(j => k === null ? X : i[`q${k}${j}`] ?? 1)); } },
   CMP: { name: "4-разреден компаратор '85", td: 30, w: 10, pins: () => ({ L: names('a', 4) + ',' + names('b', 4) + ',,L,E,G', R: 'YL,YE,YG', T: '', B: '' }), lab: { L: 'A<B', E: 'A=B', G: 'A>B', YL: 'A<B', YE: 'A=B', YG: 'A>B' },
     eval(i) {
       const a = num(pick(i, 'a', 4)), b = num(pick(i, 'b', 4)); if (a === null || b === null) return { YL: X, YE: X, YG: X };
@@ -128,29 +131,35 @@ const TYPES = {
     } },
 };
 
+// Посока на елемента: -dir=d надолу, u нагоре, l наляво. Местни координати: вход отляво, изход отдясно.
+const SIDE = { r: { L: 'L', R: 'R', T: 'T', B: 'B' }, l: { L: 'R', R: 'L', T: 'T', B: 'B' }, d: { L: 'T', R: 'B', T: 'L', B: 'R' }, u: { L: 'B', R: 'T', T: 'L', B: 'R' } };
 function pinList(p) { // -> [{id, side, k, low, clk}]
-  const T = TYPES[p.t];
-  if (p.t === 'IN') return [{ id: 'Y', side: 'R', k: 0 }];
-  if (p.t === 'OUT') return [{ id: 'a0', side: 'L', k: 0 }];
-  if (T.gate) return [...range(p.n).map(k => ({ id: 'a' + k, side: 'L', k })), { id: 'Y', side: 'R', k: 0 }];
+  const T = TYPES[p.t], S = SIDE[p.dir || 'r'];
+  if (p.t === 'IN') return [{ id: 'Y', side: S.R, k: 0 }];
+  if (p.t === 'OUT') return [{ id: 'a0', side: S.L, k: 0 }];
+  if (T.gate) return [...range(p.n).map(k => ({ id: 'a' + k, side: S.L, k })), { id: 'Y', side: S.R, k: 0 }];
+  if (T.sw) return [{ id: 'A', side: S.L, k: 0 }, { id: 'EN', side: S[(p.t === 'KEY') !== !!p.flip ? 'B' : 'T'], k: 0 }, { id: 'Y', side: S.R, k: 0 }];
   if (T.matrix) return [...range(p.n).map(k => ({ id: 'a' + k, side: 'L', k })), ...range(p.m).map(k => ({ id: 'F' + (k + 1), side: 'R', k }))];
-  const d = T.pins(p), out = [];
+  const d = p.pl ? Object.fromEntries(p.pl.split('|').map(s => [s[0], s.slice(2)])) : T.pins(p), out = []; // -pl=L:A,B|T:Y0,Y1 подрежда изводите както в учебника
   for (const side of 'LRTB') (d[side] ? d[side].split(',') : []).forEach((s, k) => {
     const id = s.replace(/^~?>?/, ''); if (id || side === 'L' && s) out.push({ id, side, k, low: s[0] === '~', clk: s.includes('>') });
   });
   return out.filter(q => q.id !== '');
 }
-const isOut = (p, q) => TYPES[p.t].src || p.t !== 'OUT' && !TYPES[p.t].show && q.side === 'R';
+const isOut = (p, q) => { const T = TYPES[p.t]; if (T.src) return true; if (p.t === 'OUT' || T.show) return false; if (T.gate || T.sw) return q.id === 'Y'; if (!p.pl) return q.side === 'R'; return T.pins(p).R.split(',').some(s => s.replace(/^~?>?/, '') === q.id); };
 
 // "G1 NAND 10 2 S Q" / "F DFF 9 3 D=x C=C -r -fall" -> обект
 function parse(text) {
-  const doc = { parts: {} };
+  const doc = { parts: {}, rails: [], notes: [] };
   for (const line of text.split('\n').map(s => s.trim()).filter(s => s && s[0] !== '#')) {
+    if (line[0] === '@') { const [n, ...q] = line.slice(1).split(/\s+/), [net, opt] = n.split(':'); doc.rails.push({ net, opt, pts: q.map(s => s.split(',').map(Number)) }); continue; } // "@X0 5,4 5,60" линия с точно място; ":d" прекъсната
+    if (line[0] === '%') { const [x, y, w, h, ...l] = line.slice(1).trim().split(/\s+/); doc.notes.push({ x: +x, y: +y, w: +w, h: +h, l: l.join(' ') }); continue; } // "% x y w h надпис" прекъсната рамка
+    if (line[0] === '&') { const [k, x, y, y2, l] = line.slice(1).trim().split(/\s+/); doc.notes.push({ k, x: +x, y: +y, y2: +y2 || 0, l: l || '', w: 0, h: 0 }); continue; } // "& res x y y2 +5V" резистор към линията на y2, "& key x y" ключ към маса: само рисунка
     const [id, t, x, y, ...rest] = line.split(/\s+/);
     if (!TYPES[t]) throw Error('Непознат тип: ' + line);
     const p = { id, t, x: +x, y: +y, in: {} }; let k = 0;
     for (const a of rest) {
-      if (a[0] === '-') { const [n, v] = a.slice(1).split('='); p[n] = v === undefined ? 1 : v !== '' && !isNaN(v) ? +v : v.replace(/_/g, ' '); }
+      if (a[0] === '-') { const [, n, , v] = a.match(/^-(\w+)(=(.*))?$/) || [, a.slice(1)]; p[n] = v === undefined ? 1 : v !== '' && !isNaN(v) ? +v : n === 'pl' ? v : v.replace(/_/g, ' '); }
       else if (a.includes('=')) { const j = a.indexOf('='); p.in[a.slice(0, j)] = a.slice(j + 1); }
       else p.in[(TYPES[t].show ? '' : 'a') + k++] = a;
     }
