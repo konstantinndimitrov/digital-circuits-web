@@ -40,10 +40,21 @@ const TYPES = {
   TRI: { name: 'Буфер с три състояния', sw: 1, td: 10, eval: (i, s, p) => ({ Y: i.EN === (p.en0 ? 1 : 0) ? Z : i.EN < 2 ? (i.A > 1 ? X : p.inv ? inv(i.A) : i.A) : X }) },
   OC: { ...gate(a => a[0], 'Буфер с отворен колектор'), eval: i => ({ Y: i.a[0] === 0 ? 0 : i.a[0] === 1 ? Z : X }) },
   BUS: { name: 'Обща шина', td: 1, w: 4, pins: p => ({ L: names('a', p.n || 2), R: 'Y', T: '', B: '' }),
-    eval: (i, s, p) => { const a = pick(i, 'a', p.n || 2).filter(v => v !== Z); return { Y: !a.length ? p.pull ? 1 : Z : a.every(v => v === a[0]) ? a[0] : X }; } },
+    eval: (i, s, p) => { const a = pick(i, 'a', p.n || 2).filter(v => v !== Z); return { Y: !a.length ? p.pull ?? Z : a.every(v => v === a[0]) ? a[0] : X }; } },
   KEY: { name: 'Ключ', td: 5, sw: 1, eval: i => ({ Y: i.EN === 1 ? i.A : i.EN === 0 ? Z : X }) },
 
   NM: { name: 'N-канален MOS транзистор', td: 5, w: 7, pins: () => ({ L: 'A,G', R: 'Y', T: '', B: '' }), eval: i => ({ Y: i.G === 1 ? i.A : i.G === 0 ? Z : X }) },
+  // биполярни транзистори като ключове: G е базата, A идва от захранване или маса, Y е колекторът, E е емитерът на фазоразделителя
+  NPN: { name: 'NPN транзистор', td: 5, w: 4, h: 6, pins: () => ({ L: ',G,A', R: 'Y,E', T: '', B: '' }), eval: i => ({ Y: i.G === 1 ? i.A ?? 0 : i.G === 0 ? Z : X, E: i.G === 1 ? 1 : i.G === 0 ? Z : X }) },
+  PNP: { name: 'PNP транзистор', td: 5, w: 4, h: 6, pins: () => ({ L: ',G,A', R: 'Y', T: '', B: '' }), eval: i => ({ Y: i.G === 0 ? i.A : i.G === 1 ? Z : X }) },
+  MEM: { name: 'Многоемитерен транзистор', td: 5, w: 9, pins: () => ({ L: ',E0,,E1', R: ',Y', T: '', B: '' }), eval: i => ({ Y: andN([i.E0, i.E1]) }) },
+  MC: { name: 'Транзистор с три колектора', td: 5, w: 6, pins: () => ({ L: ',,,G', R: 'Y1,Y2,Y3', T: '', B: '' }), eval: i => ({ Y1: inv(i.G), Y2: inv(i.G), Y3: inv(i.G) }) },
+  DLY: { name: 'Закъснителен елемент', td: 100, w: 7, pins: () => ({ L: ',A', R: ',Y', T: '', B: '' }), eval: i => ({ Y: i.A > 1 ? X : i.A }) },
+  LED: { name: 'Светодиод', td: 1, w: 2, h: 6, pins: () => ({ L: 'A,K', R: 'Y', T: '', B: '' }), eval: i => ({ Y: +(i.A === 1 && i.K === 0) }) },
+  LCD: { name: 'Течнокристален индикатор', td: 1, w: 14, h: 14, pins: () => ({ L: 'c,d,f', R: 'Yc,Yd', T: '', B: '' }), eval: i => ({ Yc: xorN([i.c, i.f]), Yd: xorN([i.d, i.f]) }) },
+  TB4: { name: '4-разреден буфер с три състояния', td: 10, w: 6, bun: 1, pins: () => ({ L: names('A', 4), R: names('Y', 4), T: '', B: '~EN' }), eval: i => put('Y', pick(i, 'A', 4), v => i.EN === 0 ? v : i.EN === 1 ? Z : X) },
+  BUS4: { name: '4-разредна магистрала', td: 1, w: 2, bun: 1, pins: () => ({ L: ['a', 'b', 'c'].map(k => names(k, 4)).join(','), R: names('Y', 4), T: '', B: '' }), eval: i => put('Y', range(4), k => { const a = ['a', 'b', 'c'].map(c => i[c + k]).filter(v => v !== Z); return !a.length ? Z : a.every(v => v === a[0]) ? a[0] : X; }) },
+  RG4: { name: '4-разреден паралелен регистър', td: 20, seq: 1, w: 14, h: 6, nm: s => s[0], pins: () => ({ L: 'E,D0,D1,D2,D3', R: names('Q', 4), T: '', B: '' }), eval(i, s) { if (i.E === 1) s.m = pick(i, 'D', 4); return put('Q', s.m || [0, 0, 0, 0]); } },
   PM: { name: 'P-канален MOS транзистор', td: 5, w: 7, pins: () => ({ L: 'A,~G', R: 'Y', T: '', B: '' }), eval: i => ({ Y: i.G === 0 ? i.A : i.G === 1 ? Z : X }) },
 
   SRL: { name: 'SR-тригер', td: 20, seq: 1, w: 7, pins: p => ({ L: p.e === 0 ? 'S,,R' : 'S,E,R', R: 'Q,,~Qn', T: '', B: '' }),
@@ -92,11 +103,12 @@ const TYPES = {
   CLA: { name: 'Схема за бърз пренос', td: 20, w: 10, pins: () => ({ L: 'c0,p0,g0,p1,g1,p2,g2,p3,g3', R: 'c1,c2,c3,,G,P', T: '', B: '' }),
     eval(i) { const c = [i.c0]; for (const k of range(4)) c.push(orN([i['g' + k], andN([i['p' + k], c[k]])]));
       return { c1: c[1], c2: c[2], c3: c[3], P: andN([i.p0, i.p1, i.p2, i.p3]), G: orN([i.g3, andN([i.p3, i.g2]), andN([i.p3, i.p2, i.g1]), andN([i.p3, i.p2, i.p1, i.g0])]) }; } },
-  D7: { name: 'Преобразувател F9368', td: 30, w: 9, seq: 1, pins: () => ({ L: 'A,B,C,D,,~E,~RBI', R: 'a,b,c,d,e,f,g,~RBO', T: '', B: '' }),
-    eval(i, s) {
-      if (i.E === 0) s.q = num([i.A, i.B, i.C, i.D]);
-      const off = s.q === 0 && i.RBI === 0, t = s.q === null || s.q > 15 ? null : off ? '0000000' : SEG[s.q];
-      return { ...Object.fromEntries([...'abcdefg'].map((k, j) => [k, t ? +t[j] : X])), RBO: off ? 0 : 1 };
+  // -low: изходи с активна 0 (общ анод); -ah: гасенето е с активна 1
+  D7: { name: 'Преобразувател за 7 сегмента', td: 30, w: 9, seq: 1, pins: () => ({ L: 'A,B,C,D,,~E,~RBI', R: 'a,b,c,d,e,f,g,~RBO', T: '', B: '' }),
+    eval(i, s, p) {
+      if (!i.E) s.q = num([i.A, i.B, i.C, i.D]);
+      const off = s.q === 0 && i.RBI === (p.ah ? 1 : 0), t = i.LT === 0 ? '1111111' : s.q === null || s.q > 15 ? null : off ? '0000000' : SEG[s.q];
+      return { ...Object.fromEntries([...'abcdefg'].map((k, j) => [k, t ? +t[j] ^ (p.low ? 1 : 0) : X])), RBO: +(off === !!p.ah) };
     } },
   // Универсален 4-разреден брояч: kind 161 (асинхр. MR), 163 (синхр. SR), 193 (реверсивен), 393 (асинхронен), CE (прост синхронен)
   CNT: { name: 'Брояч', td: 25, w: 11, seq: 1, pins: p => ({ T: '', B: '',
@@ -144,16 +156,19 @@ function pinList(p) { // -> [{id, side, k, low, clk}]
   for (const side of 'LRTB') (d[side] ? d[side].split(',') : []).forEach((s, k) => {
     const id = s.replace(/^~?>?/, ''); if (id || side === 'L' && s) out.push({ id, side, k, low: s[0] === '~', clk: s.includes('>') });
   });
+  if (p.bun || T.bun) { const f = {}, ks = p.ks && String(p.ks).split(','); for (const q of out) { const g = /^[A-D]$/.test(q.id) ? '4' : q.id.replace(/\d$/, ''); q.k = f[g] ??= ks ? +ks[Object.keys(f).length] : q.k; } } // 4 извода в една точка: линията „/4“
   return out.filter(q => q.id !== '');
 }
 const isOut = (p, q) => { const T = TYPES[p.t]; if (T.src) return true; if (p.t === 'OUT' || T.show) return false; if (T.gate || T.sw) return q.id === 'Y'; if (!p.pl) return q.side === 'R'; return T.pins(p).R.split(',').some(s => s.replace(/^~?>?/, '') === q.id); };
 
 // "G1 NAND 10 2 S Q" / "F DFF 9 3 D=x C=C -r -fall" -> обект
 function parse(text) {
-  const doc = { parts: {}, rails: [], notes: [] };
+  const doc = { parts: {}, rails: [], notes: [], bus: [] };
   for (const line of text.split('\n').map(s => s.trim()).filter(s => s && s[0] !== '#')) {
     if (line[0] === '@') { const [n, ...q] = line.slice(1).split(/\s+/), [net, opt] = n.split(':'); doc.rails.push({ net, opt, pts: q.map(s => s.split(',').map(Number)) }); continue; } // "@X0 5,4 5,60" линия с точно място; ":d" прекъсната
     if (line[0] === '%') { const [x, y, w, h, ...l] = line.slice(1).trim().split(/\s+/); doc.notes.push({ x: +x, y: +y, w: +w, h: +h, l: l.join(' ') }); continue; } // "% x y w h надпис" прекъсната рамка
+    if (line[0] === '=') { doc.bus.push(...line.slice(1).trim().split(/\s+/)); continue; } // "= B0.Y0" 4-битова линия: чертае се само нулевият бит
+    if (/^& (p[01ns]) /.test(line)) { const [, k, ...q] = line.split(/\s+/), pts = q.map(s => s.split(',').map(Number)), xs = pts.map(c => c[0]), ys = pts.map(c => c[1]), x = Math.min(...xs), y = Math.min(...ys); doc.notes.push({ k, pts, x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y, l: '' }); continue; } // "& p1 0,0 5,0" нарисувана линия: p1 захранване, p0 маса, pn неутрална, ps прекъсната
     if (line[0] === '&') { const [k, x, y, y2, l] = line.slice(1).trim().split(/\s+/); doc.notes.push({ k, x: +x, y: +y, y2: +y2 || 0, l: l || '', w: 0, h: 0 }); continue; } // "& res x y y2 +5V" резистор към линията на y2, "& key x y" ключ към маса: само рисунка
     const [id, t, x, y, ...rest] = line.split(/\s+/);
     if (!TYPES[t]) throw Error('Непознат тип: ' + line);

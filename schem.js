@@ -1,5 +1,6 @@
 // Чертане на схеми: геометрия на елементите, автоматично трасиране и SVG. 1 единица = 10 px.
 const U = 10;
+const isTr = p => /^([NP]M|NPN|PNP)$/.test(p.t), pwr = p => p.pl && (isTr(p) || p.t === 'SEG' || p.t === 'LED');
 const DX = { L: -1, R: 1, T: 0, B: 0 }, DY = { L: 0, R: 0, T: -1, B: 1 };
 
 function size(p) {
@@ -11,8 +12,8 @@ function size(p) {
   if (p.t === 'BUS' && p.pl) return { w: p.w || 2, h: 2 };
   if (p.dir && /^[NP]M$/.test(p.t)) return { w: 6, h: 4 };
   if (p.t === 'BUS') return { w: 4, h: (rows - 1) * (p.gap || 2) + 2 };
-  if (p.pl) { const k = p.px || 2; return { w: Math.max(p.w || T.w, k * at('T') + 2 - k, k * at('B') + 2 - k), h: Math.max(p.h || (T.src ? 6 : 0), 2 * rows) }; }
-  return { w: T.w, h: 2 * rows };
+  if (p.pl) { const k = p.px || 2; return { w: Math.max(p.w || T.w, k * at('T') + 2 - k, k * at('B') + 2 - k), h: Math.max(p.h || T.h || (T.src ? 6 : 0), 2 * rows) }; }
+  return { w: p.w || T.w, h: Math.max(2 * rows, T.h || 0) };
 }
 function turn(p, a, b) { // местна точка (a надлъж, b напречно) -> координати на чертежа
   const d = p.dir; return d === 'd' ? [p.x + b, p.y + a] : d === 'u' ? [p.x + b, p.y + 6 - a] : d === 'l' ? [p.x + 6 - a, p.y + b] : [p.x + a, p.y + b];
@@ -36,6 +37,7 @@ function netsOf(doc) {
     if (isOut(p, q)) (N[p.id + '.' + q.id] ??= { sinks: [] }).src = e;
     else { const n = netOf(doc, p.in[q.id]); if (n === '0' || n === '1') lit.push({ ...e, v: +n }); else if (n) (N[n] ??= { sinks: [] }).sinks.push(e); }
   }
+  for (const b of doc.bus || []) for (const k of [1, 2, 3]) delete N[b.replace(/0$/, k)];
   const ind = []; // индикатор до вече показан изход: етикет вместо проводник
   for (const k in N) { if (!N[k].src) { delete N[k]; continue; } const o = N[k].sinks.find(e => e.p.t === 'OUT'); if (o) N[k].sinks = N[k].sinks.filter(e => e.p.t !== 'HEX' || !ind.push({ n: k, e, as: nameOf(o.p) })); }
   return { N, lit, ind };
@@ -106,7 +108,7 @@ function route(doc, tags = []) {
   for (const [n, b] of fail) { tg.push({ n, e: N[n].src, src: 1, extra: 1 }); b.forEach(e => tg.push({ n, e })); }
   let bx0 = x0 + M, by0 = y0 + M, bx1 = x1 - M, by1 = y1 - M;
   for (const w of Object.values(wires)) for (const s of w.paths) for (const [x, y] of s) { bx0 = Math.min(bx0, x); by0 = Math.min(by0, y); bx1 = Math.max(bx1, x); by1 = Math.max(by1, y); }
-  if (lit.some(e => e.v && e.p.pl && /^[NP]M$/.test(e.p.t))) by0 -= 3; // място за +Ecc
+  if (lit.some(e => e.v && pwr(e.p) && !e.p.nc)) by0 -= 3; // място за +Ecc
   return { wires, tags: tg, lit, box: [bx0, by0, bx1, by1], fail: fail.length };
 }
 
@@ -136,6 +138,7 @@ function gateBody(p, style, X, Y) {
       R.push(`<path class="ln" d="M${X} ${y}H${style === 'book' && or && !xor ? (l + 20 + 22 * Math.sqrt(1 - q * q)).toFixed(1) : l + (style === 'ansi' && or ? 9 * (1 - Math.abs(y - cy) / (H / 2)) : 0)}"/>`); }
     R.push(`<path class="ln" d="M${r} ${cy}H${X + 60}"/>`);
   }
+  if (p.sh) R.push(`<path class="ln" d="M${X + 19} ${cy + 6}h9v-12h7m-3 0h-9v12"/>`);
   if (p.t === 'OC') R.push(`<text class="bt" x="${X + 24}" y="${cy + 26}">OC</text>`);
   if (dm) for (let k = 0; k < p.n; k++) R.push(`<circle class="bub" cx="${tri && style !== 'iec' ? X + 5.5 : X + 3.5}" cy="${Y + 10 + 20 * k}" r="4.5"/>`);
   if (T.neg) R.push(`<circle class="bub" cx="${tri && style !== 'iec' ? X + 46.5 : X + 54.5}" cy="${cy}" r="4.5"/>`);
@@ -159,7 +162,8 @@ function body(p, style) { // само чертежът на елемента, в
     return (m ? `<g transform="matrix(${m})">${g}</g>` : g) + t;
   }
   if (T.matrix) return matrix(p);
-  if (p.pl && /^[NP]M$/.test(p.t)) return mos(p, X, Y);
+  if (DRAW[p.t]) return `<g transform="translate(${X} ${Y})">${DRAW[p.t](p, W, H)}</g>`;
+  if (p.pl && isTr(p)) return mos(p, X, Y);
   if (p.t === 'BUS' && p.pl) { const a = pinList(p).map(q => pinXY(p, q).map(v => v * U)), y = Y + 10, xs = a.map(q => q[0]); return `<path class="join" d="M${Math.min(...xs)} ${y}H${Math.max(...xs)}${a.map(q => `M${q[0]} ${q[1]}V${y}`).join('')}"/><circle class="dot" cx="${a[0][0]}" cy="${y}" r="3.4"/>`; }
   if (p.t === 'BUS') { const a = pinList(p).map(q => [q.id, pinXY(p, q)[1] * U]), o = a.pop()[1], x = X + 20, ys = [...a.map(q => q[1]), o]; return `<path class="join" d="M${x} ${Math.min(...ys)}V${Math.max(...ys)}M${x} ${o}H${X + 40}${a.map(q => `M${X} ${q[1]}H${x}`).join('')}"/>${a.slice(1, -1).map(q => `<circle class="dot" cx="${x}" cy="${q[1]}" r="3.4"/>`).join('')}<circle class="dot" cx="${x}" cy="${o}" r="3.4"/>`; }
   R.push(`<rect class="body" x="${X}" y="${Y}" width="${W}" height="${H}" rx="3"/>`);
@@ -167,12 +171,14 @@ function body(p, style) { // само чертежът на елемента, в
   for (const q of pinList(p)) {
     const [px, py] = pinXY(p, q).map(v => v * U), s = q.side, nm = (T.lab && T.lab[q.id]) || T.nm?.(q.id) || q.id.replace('_', '');
     if (q.low) R.push(`<circle class="bub" cx="${px + DX[s] * 4}" cy="${py + DY[s] * 4}" r="4"/>`);
-    if (q.clk) R.push(`<path class="ln" d="M${px} ${py - 6}l8 6l-8 6"/>`);
-    if (T.show && p.t !== 'SEG' || p.t === 'NUM') continue;
-    const o = q.clk ? 11 : 5; R.push(label(nm, px - DX[s] * o, py + (s === 'T' ? 13 : s === 'B' ? -5 : 4), 'pn', s === 'L' ? 'start' : s === 'R' ? 'end' : 'middle'));
+    if (q.clk) R.push(`<path class="ln" d="${s === 'T' ? `M${px - 6} ${py}l6 8l6 -8` : `M${px} ${py - 6}l8 6l-8 6`}"/>`);
+    if (T.show && (p.t !== 'SEG' || p.pl) || p.t === 'NUM') continue;
+    if (p.bun && /^[A-D]$/.test(q.id)) { R.push(label(q.id, px + 5, py - 12 + 11 * 'ABCD'.indexOf(q.id), 'pn', 'start')); continue; }
+    const o = q.clk ? 11 : 5; R.push(label(nm, px - DX[s] * o, py + (s === 'T' ? q.clk ? 21 : 13 : s === 'B' ? -5 : 4), 'pn', s === 'L' ? 'start' : s === 'R' ? 'end' : 'middle'));
   }
   const title = p.tt ? p.tt : p.t === 'NM' ? 'N' : p.t === 'PM' ? 'P' : T.sym || ({ SRL: 'SR', DL: 'D', DFF: '', JKFF: '', SRFF: '', TFF: 'T', DEC: 'DC', ENC: 'CD', MUX: 'MUX', MXB: '3×(8×1)', CMP: 'COMP', CLA: 'CLA', D7: '2/7', CNT: 'CT', C290: 'CT10', SHR: 'RG' })[p.t] || '';
-  if (title && !/^(SRL|DL)$/.test(p.t)) R.push(`<text class="bt" x="${X + W / 2}" y="${Y + (/^[NP]M$/.test(p.t) ? 34 : p.t === 'TFF' && !p.s ? 16 : H / 2 + 4)}">${title}</text>`);
+  if (p.vt) R.push(`<text class="bt" transform="translate(${X + W / 2 + 4} ${Y + H / 2}) rotate(-90)">${p.vt}</text>`);
+  else if (title && !/^(SRL|DL)$/.test(p.t)) R.push(`<text class="bt" x="${X + W / 2}" y="${Y + (/^[NP]M$/.test(p.t) ? 34 : p.t === 'TFF' && !p.s ? 16 : H / 2 + 4)}">${title}</text>`);
   return R.join('');
 }
 function matrix(p) {
@@ -201,26 +207,59 @@ const bent = s => { // отсечки със заоблени завои
 function note(t) {
   const x = t.x * U, y = t.y * U, tx = (a, b, s, k = 'middle') => `<text x="${a}" y="${b}" text-anchor="${k}">${esc(s)}</text>`;
   if (t.k === 'res') return `<g class="frame"><path class="ln" d="M${x} ${y}v14M${x} ${y + 54}V${t.y2 * U}"/><rect class="body" style="stroke-dasharray:none" x="${x - 7}" y="${y + 14}" width="14" height="40"/><circle class="dot" cx="${x}" cy="${t.y2 * U}" r="3.4"/>${tx(x, y - 5, t.l)}</g>`;
+  if (t.pts) { const d = 'M' + t.pts.map(q => q.map(v => +(v * U).toFixed(1)).join(' ')).join('L'); return t.k === 'pn' || t.k === 'ps' ? `<path class="ln"${t.k === 'ps' ? ' stroke-dasharray="4 4"' : ''} d="${d}"/>` : `<g class="v${t.k[1]}"><path class="wire" d="${d}"/></g>`; }
+  if (OVER[t.k]) return '<g></g>';
   if (t.k === 'key') return `<g class="frame"><circle class="bub" cx="${x}" cy="${y}" r="4"/><path class="ln" d="M${x - 4} ${y}h-14v12M${x - 26} ${y + 12}h16M${x + 3} ${y - 3}L${x + 24} ${y - 22}"/></g>`;
   if (!t.w) { const [a, b = ''] = t.l.split('|'); return `<g class="frame"><path d="M${x} ${y}v${t.h * U}"/>${tx(x - 12, y + 6, a, 'end')}${tx(x + 12, y + 6, b, 'start')}</g>`; }
   return t.l[0] === '^' ? `<g class="frame"><rect x="${x}" y="${y}" width="${t.w * U}" height="${t.h * U}" rx="4"/>${tx(x + 4, y - 7, t.l.slice(1), 'start')}</g>` : '';
 }
+// елементи, които само се рисуват върху готовите проводници: "& rv x y R₁"
+const OVER = {
+  rv: (x, y, l) => `<rect class="body" x="${x - 7}" y="${y - 20}" width="14" height="40"/>${l && label(l, x + 13, y + 5, 'nm', 'start')}`,
+  rh: (x, y, l) => `<rect class="body" x="${x - 17}" y="${y - 7}" width="34" height="14"/>${l && label(l, x, y - 12, 'nm')}`,
+  di: (x, y, l) => `<path class="body" d="M${x - 10} ${y - 9}h20l-10 17Z"/><path class="ln mosg" d="M${x - 11} ${y + 8}h22"/>${l && label(l, x - 16, y + 5, 'nm', 'end')}`,
+  cs: (x, y) => `<circle class="body" cx="${x}" cy="${y}" r="11"/><path class="ln" d="M${x} ${y - 7}V${y + 6}m-4 -6l4 6l4 -6"/>`,
+  tm: (x, y, l) => `<circle class="bub" cx="${x}" cy="${y}" r="5"/>${l && label(l, x, y - 11, 'nm')}`,
+  dn: (x, y) => `<circle style="fill:var(--ink)" cx="${x}" cy="${y}" r="3.4"/>`,
+  dot: (x, y) => `<circle class="nd" cx="${x}" cy="${y}" r="3.4"/>`,
+  up: (x, y, l) => `<g class="v1 lit"><path class="wire" d="M${x - 5} ${y + 7}l5 -7l5 7"/>${l && `<text x="${x}" y="${y - 6}" text-anchor="middle">${l}</text>`}</g>`,
+  ecc: (x, y, l) => `<g class="v1 lit"><path class="wire" d="M${x - 7} ${y - 5}l7 5l-7 5"/><text x="${x + 6}" y="${y + 5}">${l}</text></g>`,
+  gnd: (x, y) => `<path class="ln mosg" d="M${x - 10} ${y}h20"/>`,
+  ar: (x, y, l) => `<path class="arrow" transform="translate(${x} ${y}) rotate(${{ r: 0, d: 90, l: 180, u: 270 }[l]})" d="M0 0l-9 -4v8Z"/>`,
+  sl: (x, y, l) => `<path class="ln" d="M${x - 4} ${y + 7}l8 -14"/>${label(l, x - 2, y - 11, 'pn')}`,
+  tx: (x, y, l) => label(l, x, y, 'nm').replace(/\^(.)/, '<tspan dy="3" font-size=".74em">$1</tspan>'),
+};
+const over = t => OVER[t.k] ? `<g class="over">${OVER[t.k](t.x * U, t.y * U, (t.l || '').replace(/_/g, ' '))}</g>` : '';
+// символи с нестандартна форма; координатите са спрямо горния ляв ъгъл
+const ln = (d, c = 'ln') => `<path class="${c}" d="${d}"/>`;
+const DRAW = {
+  NPN: p => ln('M0 30H14M14 24L30 10V0M14 36L30 50V60') + ln('M14 15V45', 'ln mosg') + ln('M27 47.4L17.9 44.1L22.5 38.9Z', 'arrow') + label(p.l || p.id, 36, 34, 'nm', 'start'),
+  PNP: p => `<circle class="body" cx="22" cy="30" r="19"/>` + ln('M0 30H14M14 24L30 10V0M14 36L30 50V60') + ln('M14 18V42', 'ln mosg') + ln('M17 21.4L26.1 18.1L21.5 12.9Z', 'arrow') + label(p.l || p.id, 46, 34, 'nm', 'start'),
+  MEM: p => ln('M50 0V15M64 15L76 30H90M44 15L26 30H0') + `<path class="ln" stroke-dasharray="4 4" d="M52 15L26 70H0"/>` + ln('M28 15H72', 'ln mosg') + ln('M28 28.3L37.1 25.2L32.7 19.8Z', 'arrow') + label(p.l || p.id, 24, 10, 'nm', 'end'),
+  MC: p => ln('M0 70H16M16 22L28 10H60M16 38L28 30H60M16 56L28 50H60M16 76L34 92V150') + ln('M16 12V88M24 150h20', 'ln mosg') + ln('M31 89.3L22 85.9L26.6 80.7Z', 'arrow') + label(p.l || p.id, 42, 84, 'nm', 'start'),
+  DLY: (p, w, h) => p.coil ? ln('M0 30H14a6.5 7 0 0 1 13 0a6.5 7 0 0 1 13 0a6.5 7 0 0 1 13 0a6.5 7 0 0 1 13 0H80M40 42V56') + ln('M12 42H68M30 56h20', 'ln mosg') + label('DL', 40, 14, 'nm') : `<rect class="body" width="${w}" height="${h}" rx="3"/><text class="bt" x="${w / 2}" y="${h / 2 + 6}">τ</text>`,
+  LED: () => ln('M10 0V60') + ln('M0 20H20L10 38Z', 'body led') + ln('M-1 38H21M26 24l9 -7m-5 0h5v5M28 33l9 -7m-5 0h5v5', 'ln'),
+  LCD: () => ln('M10 126V112L24 104L30 88L44 78L48 62L62 54L66 38L80 30L86 12L104 3H124V126Z', 'body') + ln('M110 50H140M60 102V110H140M50 126V140') + `<path class="body lc" data-y="Yc" d="M90 28L100 16L110 28V72L100 84L90 72Z"/><path class="body lc" data-y="Yd" d="M28 92L40 82H80L92 92L80 102H40Z"/>`,
+  TB4: p => ln('M0 10H14M46 10H60M30 25V20') + ln('M14 -5L46 10L14 25Z', 'body') + `<circle class="bub" cx="30" cy="21" r="4"/>` + label(p.id, 14, 38, 'nm'),
+  BUS4: p => { const [a, b, c, o] = String(p.ks).split(',').map(k => 10 + 20 * k); return ln(`M0 ${a}H10V${o}H20M0 ${b}H10`, 'join') + `<path class="join" stroke-dasharray="14 7" d="M10 ${o}V${c}H0"/>`; },
+};
 class Schematic {
   constructor(host, { onPart, onWire, style = 'book' } = {}) { this.host = host; this.style = style; this.onPart = onPart; this.onWire = onWire; this.view = null; }
   draw(doc, tags) {
     this.doc = doc; const r = this.r = route(doc, tags), o = [], P = Object.values(doc.parts), lw = s => plain(s).length * 7.6 + 8;
     let [a, b, c, d] = r.box.map(v => v * U);
-    for (const p of P) { if (/T:/.test(p.pl) && !TYPES[p.t].src && !TYPES[p.t].show) a = Math.min(a, p.x * U - 8 - lw(p.l || p.id)); if (p.t !== 'IN' && p.t !== 'OUT') continue; const s = pinList(p)[0].side, z = lw(nameOf(p)); if (s === 'R') a = Math.min(a, p.x * U + 8 - z - (p.clk ? 26 : 0)); else if (s === 'L') c = Math.max(c, p.x * U + 32 + z); if (p.clk && s === 'B') b = Math.min(b, p.y * U - 18); }
+    for (const p of P) { if (DRAW[p.t]) c = Math.max(c, (p.x + size(p).w + 2) * U); if (/T:/.test(p.pl) && !TYPES[p.t].src && !TYPES[p.t].show) a = Math.min(a, p.x * U - 8 - lw(p.l || p.id)); if (p.t !== 'IN' && p.t !== 'OUT') continue; const s = pinList(p)[0].side, z = lw(nameOf(p)); if (s === 'R') a = Math.min(a, p.x * U + 8 - z - (p.clk ? 26 : 0)); else if (s === 'L') c = Math.max(c, p.x * U + 32 + z + (p.clk ? 26 : 0)); if (p.clk && s === 'B') b = Math.min(b, p.y * U - 18); }
     for (const t of doc.notes || []) { a = Math.min(a, t.x * U - (t.k === 'key' ? 30 : 0)); b = Math.min(b, t.y * U - (t.k || t.l[0] === '^' ? 12 : 0)); c = Math.max(c, (t.x + t.w) * U); d = Math.max(d, (t.y + t.h) * U + 18); }
     for (const t of r.tags) { const z = lw(t.n) + 18; if (t.e.side === 'L') a = Math.min(a, t.e.x * U - z); if (t.e.side === 'R') c = Math.max(c, t.e.x * U + z); }
     this.full = [a - 16, b - 26, c - a + 32, d - b + 46]; this.view = [...this.full];
     for (const t of doc.notes || []) o.push(note(t) || `<g class="frame"><rect x="${t.x * U}" y="${t.y * U}" width="${t.w * U}" height="${t.h * U}" rx="4"/>${t.l ? `<text x="${(t.x + t.w) * U}" y="${(t.y + t.h) * U + 16}" text-anchor="end">${esc(t.l)}</text>` : ''}</g>`);
     for (const n in r.wires) { const w = r.wires[n], path = w.paths.filter(s => s.length > 1).map(bent).join('');
-      o.push(`<g class="net" data-n="${esc(n)}"><path class="hitw" d="${path}"/><path class="glow" d="${path}"/><path class="wire${w.opt ? ' opt' : ''}" d="${path}"/>${w.dots.map(q => `<circle class="dot" cx="${q[0] * U}" cy="${q[1] * U}" r="3.4"/>`).join('')}</g>`); }
+      o.push(`<g class="net${doc.bus?.includes(n) ? ' busw' : ''}" data-n="${esc(n)}"><path class="hitw" d="${path}"/><path class="glow" d="${path}"/><path class="wire${w.opt ? ' opt' : ''}" d="${path}"/>${w.dots.map(q => `<circle class="dot" cx="${q[0] * U}" cy="${q[1] * U}" r="3.4"/>`).join('')}</g>`); }
     for (const t of r.tags) { const e = t.e, x = e.x * U, y = e.y * U, s = e.side, dx = DX[s] * 10, dy = DY[s] * 10, nm = t.n.replace(/\.Y$/, '').replace(/\.(Qn?)$/, (m, q) => '.' + q), f = nm.match(/^(\w+)\.Qn$/), g = nm.match(/^F(\d)\.Q$/), txt = t.as ? t.as : f ? '~' + f[1].replace('F', 'Q') : g ? 'Q' + g[1] : nm;
       o.push(`<g class="net tag" data-n="${esc(t.n)}"><path class="wire" d="M${x} ${y}l${dx} ${dy}"/>${s === 'L' || s === 'R' ? label(txt, x + dx * 1.3, y + 4, 'tg', s === 'L' ? 'end' : 'start') : label(txt, x, y + dy * 1.2 + (s === 'B' ? 10 : 0), 'tg')}</g>`); }
-    for (const e of r.lit) { const x = e.x * U, y = e.y * U, s = e.side; if (e.p.pl && /^[NP]M$/.test(e.p.t)) { o.push(`<g class="v${e.v} lit"><path class="wire" d="${e.v ? `M${x} ${y}v-14m-5 7l5 -7l5 7` : `M${x} ${y}v12m-10 0h20`}"/>${e.v ? `<text x="${x}" y="${y - 20}" text-anchor="middle">+Ecc</text>` : ''}</g>`); continue; } o.push(`<g class="v${e.v} lit"><path class="wire" d="M${x} ${y}l${DX[s] * 10} ${DY[s] * 10}"/><text x="${x + DX[s] * 16}" y="${y + DY[s] * 18 + 4}" text-anchor="middle">${e.v}</text></g>`); }
+    for (const e of r.lit) { const x = e.x * U, y = e.y * U, s = e.side; if (e.p.nc) continue; if (pwr(e.p)) { o.push(`<g class="v${e.v} lit"><path class="wire" d="${e.v ? `M${x} ${y}v-14m-5 7l5 -7l5 7` : `M${x} ${y}v12m-10 0h20`}"/>${e.v ? `<text x="${x}" y="${y - 20}" text-anchor="middle">${e.p.vl || '+Ecc'}</text>` : ''}</g>`); continue; } o.push(`<g class="v${e.v} lit"><path class="wire" d="M${x} ${y}l${DX[s] * 10} ${DY[s] * 10}"/><text x="${x + DX[s] * 16}" y="${y + DY[s] * 18 + 4}" text-anchor="middle">${e.v}</text></g>`); }
     for (const p of P) o.push(this.part(p));
+    for (const t of doc.notes || []) o.push(over(t));
     this.host.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Схема">${o.join('')}</svg>`;
     this.svg = this.host.firstChild; this.svg.style.setProperty('--ar', (this.full[2] / this.full[3]).toFixed(3)); this.box();
     this.nets = {}; this.svg.querySelectorAll('.net').forEach(e => (this.nets[e.dataset.n] ??= []).push(e));
@@ -232,18 +271,18 @@ class Schematic {
     if (p.t === 'IN' || p.t === 'OUT') {
       const io = p.t === 'IN', side = pinList(p)[0].side, q = pinXY(p, pinList(p)[0]).map(v => v * U), dx = DX[side], dy = DY[side], c = [q[0] - dx * 14, q[1] - dy * 14], nm = nameOf(p), out = 16, tight = Object.values(this.doc?.parts || {}).some(o => o !== p && o.t === p.t && o.dir === p.dir && Math.abs(o.x - p.x) + Math.abs(o.y - p.y) < 3); // съседни кръгчета през 2 единици
       o = `<path class="ln" d="M${q[0]} ${q[1]}l${-dx * 4} ${-dy * 4}"/>${io && !tight ? `<circle class="ring" cx="${c[0]}" cy="${c[1]}" r="14"/>` : ''}<circle class="lamp" cx="${c[0]}" cy="${c[1]}" r="${tight ? 9 : 10}"/><text class="iov" x="${c[0]}" y="${c[1] + 5}">0</text>`
-        + (dy ? label(nm, c[0], c[1] - dy * out + (dy > 0 ? -5 : 14), 'nm') : label(nm, c[0] - dx * (out + 2), c[1] + 5, 'nm', dx > 0 ? 'end' : 'start')) + (p.clk ? `<path class="ln" d="M${c[0] - (dy ? 9 : 48 + plain(nm).length * 8)} ${c[1] + (dy ? -34 : 5)}h4v-9h7v9h4"/>` : '');
+        + (dy ? label(nm, c[0], c[1] - dy * out + (dy > 0 ? -5 : 14), 'nm') : label(nm, c[0] - dx * (out + 2), c[1] + 5, 'nm', dx > 0 ? 'end' : 'start')) + (p.clk ? `<path class="ln" d="M${c[0] + (dy ? -9 : dx < 0 ? 24 + plain(nm).length * 9 : -48 - plain(nm).length * 8)} ${c[1] + (dy ? -34 : 5)}h4v-9h7v9h4"/>` : '');
       if (io) a = ` tabindex="0" role="switch" aria-label="Вход ${esc(plain(nm))}"`;
     }
     else {
       o = body(p, this.style);
-      if (p.t === 'NUM' || p.t === 'HEX') o += `<text class="hex" x="${X + (p.t === 'NUM' ? 26 : 36)}" y="${Y + h * 5 + 12}">0</text>`;
+      if (p.t === 'NUM' || p.t === 'HEX') o += `<text class="hex" x="${X + (p.t === 'NUM' ? w * 5 - 4 : 36)}" y="${Y + h * 5 + 12}">0</text>`;
       if (p.t === 'NUM') { o += p.pl && p.pl[0] === 'T' ? label(nameOf(p), X + w * 5, Y + h * 10 + 16, 'nm') : label(nameOf(p), X + w * 5, Y - 7, 'nm'); a = ` tabindex="0" role="button" aria-label="Число ${esc(p.id)}: натисни за +1"`; }
-      else if (p.t === 'SEG') { const s = (k, x, y, v) => `<path class="sg" data-s="${k}" d="M${X + x} ${Y + y}l${v ? '0 44' : '34 0'}"/>`; o += s('a', 38, 22) + s('b', 76, 26, 1) + s('c', 76, 78, 1) + s('d', 38, 126) + s('e', 34, 78, 1) + s('f', 34, 26, 1) + s('g', 38, 74); }
-      else if (p.t !== 'HEX' && p.t !== 'BUS' && !T.show && !(p.pl && /^[NP]M$/.test(p.t))) o += T.gate || T.sw ? label(p.id, X + w * 5 - (p.dir ? 22 : 1), p.dir ? Y + 26 : Y - 6, 'gn id', p.dir ? 'end' : 'middle') : /T:/.test(p.pl) ? label(p.l || p.id, X - 4, Y - 5, 'gn', 'end') : label(p.l || p.id, X + w * 5, Y - (p.s ? 14 : 6), 'gn', p.s ? 'end' : 'middle');
+      else if (p.t === 'SEG') { const s = (k, x, y, v) => `<path class="sg" data-s="${k}" d="M${X + x + (p.pl ? w * 5 - 55 : 0)} ${Y + y}l${v ? '0 44' : '34 0'}"/>`; o += s('a', 38, 22) + s('b', 76, 26, 1) + s('c', 76, 78, 1) + s('d', 38, 126) + s('e', 34, 78, 1) + s('f', 34, 26, 1) + s('g', 38, 74); }
+      else if (p.t !== 'HEX' && p.t !== 'BUS' && !T.show && !DRAW[p.t] && !(p.pl && isTr(p))) o += T.gate || T.sw ? label(p.id, X + w * 5 - (p.dir ? 22 : 1), p.dir ? Y + 26 : Y - 6, 'gn id', p.dir ? 'end' : 'middle') : /T:/.test(p.pl) ? label(p.l || p.id, X - 4, Y - 5, 'gn', 'end') : label(p.l || p.id, X + w * 5, Y - (p.s ? 14 : 6), 'gn', p.s ? 'end' : 'middle');
       if (!a) a = ` tabindex="0" role="button" aria-label="${esc(T.name)} ${esc(plain(p.id))}"`;
     }
-    return `<g class="part t-${p.t}" data-id="${esc(p.id)}"${a}><rect class="hitp" x="${X - 4}" y="${Y - 6}" width="${w * U + 8}" height="${h * U + 12}"/>${o}</g>`;
+    return `<g class="part t-${p.t}${p.t === 'BUS4' ? ' busw' : ''}" data-id="${esc(p.id)}"${a}><rect class="hitp" x="${X - 4}" y="${Y - 6}" width="${w * U + 8}" height="${h * U + 12}"/>${o}</g>`;
   }
   box() { this.svg.setAttribute('viewBox', this.view.join(' ')); }
   zoom(f, cx = .5, cy = .5) { const v = this.view, w = Math.min(Math.max(v[2] * f, 160), this.full[2] * 3), k = w / v[2]; v[0] += v[2] * (1 - k) * cx; v[1] += v[3] * (1 - k) * cy; v[2] = w; v[3] *= k; this.box(); }
@@ -258,8 +297,9 @@ class Schematic {
     for (const p of Object.values(this.doc.parts)) { const e = this.parts[p.id]; if (!e) continue;
       if (p.t === 'IN' || p.t === 'OUT') { const v = eng.val(p.id); if (e._v !== v) { e._v = v; e.classList.remove('v0', 'v1', 'v2', 'v3'); e.classList.add('v' + v); e.querySelector('.iov').textContent = '01XZ'[v]; if (p.t === 'IN') e.setAttribute('aria-checked', v === 1); } }
       else if (p.t === 'NUM' || p.t === 'HEX') { const b = pinList(p).map(q => p.t === 'NUM' ? eng.read(p.id + '.' + q.id) : eng.read(netOf(this.doc, p.in[q.id]))), n = num(b); e.querySelector('.hex').textContent = n === null ? '?' : n.toString(16).toUpperCase(); }
-      else if (p.t === 'SEG') e.querySelectorAll('.sg').forEach(s => s.classList.toggle('on', (!p.en || eng.read(netOf(this.doc, p.in.EN)) === 1) && eng.read(netOf(this.doc, p.in[s.dataset.s])) === 1));
-      if (p.t === 'BUS' || p.t === 'KEY') { const v = eng.val(p.id), on = p.t === 'KEY' && eng.read(netOf(this.doc, p.in.EN)) === 1; if (e._v !== v + '' + on) { e._v = v + '' + on; if (p.t === 'KEY') e.classList.toggle('on', on); else { e.classList.remove('v0', 'v1', 'v2', 'v3'); e.classList.add('v' + v); } } }
+      else if (p.t === 'SEG') e.querySelectorAll('.sg').forEach(s => s.classList.toggle('on', (!p.en || eng.read(netOf(this.doc, p.in.EN)) === 1) && eng.read(netOf(this.doc, p.in[s.dataset.s])) === (p.ca ? 0 : 1)));
+      else if (p.t === 'LCD') e.querySelectorAll('.lc').forEach(s => s.classList.toggle('on', eng.read(p.id + '.' + s.dataset.y) === 1));
+      if (p.t === 'BUS' || p.t === 'KEY' || p.t === 'LED') { const v = eng.val(p.id), on = p.t === 'KEY' && eng.read(netOf(this.doc, p.in.EN)) === 1; if (e._v !== v + '' + on) { e._v = v + '' + on; if (p.t === 'KEY') e.classList.toggle('on', on); else { e.classList.remove('v0', 'v1', 'v2', 'v3'); e.classList.add('v' + v); } } }
       e.classList.toggle('stuck', p.stuck !== undefined && !p.hidden); }
   }
 }

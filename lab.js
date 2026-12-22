@@ -20,14 +20,15 @@ function why(p, i, v, pin, val) {
   if (p.t === 'SRFF' && q) return `${f} фронт на C при S=${i.S}, R=${i.R}`; if (p.t === 'SRL' && q) return p.e === 0 ? `S=${i.S}, R=${i.R}` : `E=${i.E}, S=${i.S}, R=${i.R}`; if (p.t === 'DL' && q) return `E=1: изходът следва D=${'01XZ'[i.D]}`;
   if (p.t === 'CNT' && q) { if (i.MR === (p.kind === 161 ? 0 : 1) && p.kind !== 163) return 'асинхронно нулиране'; if (p.kind === 193 && i.L === 0) return 'асинхронно зареждане'; if (p.kind === 163 && i.SR === 0) return 'фронт на C: синхронно нулиране'; if (i.PE === 0) return 'фронт на C: зарежда D'; return 'активен фронт: брои'; }
   if (p.t === 'CNT') return /^T/.test(pin) ? 'пренос: броячът е в крайно състояние' : '';
-  if (p.t === 'SHR') return 'фронт на C: преместване с един разред'; if (p.t === 'TRI' || p.t === 'KEY') return i.EN === 1 ? 'отворен: пропуска входа' : 'затворен: висок импеданс';
+  if (p.t === 'SHR') return 'фронт на C: преместване с един разред'; if (p.t === 'TRI' || p.t === 'KEY') return i.EN === (p.en0 ? 0 : 1) ? 'отворен: пропуска входа' : 'затворен: висок импеданс';
+  if (p.t === 'NPN' || p.t === 'PNP') return (i.G === 1) === (p.t === 'NPN') ? `базата е ${i.G}: транзисторът е отпушен` : `базата е ${i.G}: транзисторът е запушен`; if (p.t === 'LED') return v ? 'свети' : 'не свети';
   if (/^[NP]M$/.test(p.t)) return (i.G === 1) === (p.t === 'NM') ? `гейтът е ${i.G}: каналът провежда` : `гейтът е ${i.G}: каналът е запушен`; if (p.t === 'BUS') return v === 3 ? 'никой не дава сигнал' : v === 2 ? 'два изхода си противоречат' : p.pull && Object.keys(i).every(k => i[k] === 3 || k === 'a') ? 'никой не дърпа надолу, резисторът дава 1' : 'повтаря единствения активен източник';
   if (p.t === 'MUX') { const k = num(pick(i, 'A', p.n)); return i.E === 1 && p.en ? 'забранен от ~E' : `адрес ${k}: минава вход X${k}`; }
   if (p.t === 'DEC') { const k = num(pick(i, 'A', p.n)); return `на входа е числото ${k}`; }
   return '';
 }
 const refName = r => r === undefined ? '?' : r.replace(/\.(Y|0)$/, '').replace(/^F(\d)\.Q$/, 'Q$1').replace(/^F(\d)\.Qn$/, '~Q$1').replace('.Qn', '.~Q');
-const toText = doc => [...(doc.notes || []).map(t => t.k ? `& ${t.k} ${t.x} ${t.y} ${t.y2} ${t.l}` : `% ${t.x} ${t.y} ${t.w} ${t.h} ${t.l}`), ...(doc.rails || []).map(r => `@${r.net}${r.opt ? ':' + r.opt : ''} ${r.pts.map(q => q.join(',')).join(' ')}`), ...Object.values(doc.parts).map(p => { const T = TYPES[p.t], skip = new Set(['id', 't', 'x', 'y', 'in', 'n', 'cur', 'stuck', 'hidden']); if (!T.gate && p.t !== 'BUS') skip.delete('n');
+const toText = doc => [...(doc.bus?.length ? ['= ' + doc.bus.join(' ')] : []), ...(doc.notes || []).map(t => t.pts ? `& ${t.k} ${t.pts.map(q => q.join(',')).join(' ')}` : t.k ? `& ${t.k} ${t.x} ${t.y} ${t.y2} ${t.l}` : `% ${t.x} ${t.y} ${t.w} ${t.h} ${t.l}`), ...(doc.rails || []).map(r => `@${r.net}${r.opt ? ':' + r.opt : ''} ${r.pts.map(q => q.join(',')).join(' ')}`), ...Object.values(doc.parts).map(p => { const T = TYPES[p.t], skip = new Set(['id', 't', 'x', 'y', 'in', 'n', 'cur', 'stuck', 'hidden']); if (!T.gate && p.t !== 'BUS') skip.delete('n');
   return [p.id, p.t, p.x, p.y, ...(T.gate || p.t === 'BUS' ? Array.from({ length: p.n }, (_, k) => p.in['a' + k] || '_') : Object.entries(p.in).filter(e => e[1]).map(([k, v]) => k + '=' + v)), ...Object.keys(p).filter(k => !skip.has(k) && p[k] !== undefined && p[k] !== '').map(k => `-${k}=${Array.isArray(p[k]) ? p[k].join(',') : String(p[k]).replace(/ /g, '_')}`)].join(' '); })].join('\n');
 const mkDoc = (text, init) => { const d = parse(text); d.init = init; for (const p of Object.values(d.parts)) for (const k in p.in) if (p.in[k] === '_') delete p.in[k]; return d; };
 
@@ -166,7 +167,7 @@ function dl(name, data, type) { const a = document.createElement('a'); a.href = 
 
 // Таблица на истинност (до 6 входа) или редица от състояния
 function truthTable(doc0) {
-  const d = mkDoc(toText(doc0), doc0.init), P = Object.values(d.parts), ins = P.filter(p => p.t === 'IN'), outs = P.filter(p => p.t === 'OUT');
+  const d = mkDoc(toText(doc0), doc0.init), P = Object.values(d.parts), ins = P.filter(p => p.t === 'IN'), outs = P.filter(p => p.t === 'OUT' || p.t === 'LED');
   if (P.some(p => TYPES[p.t].seq || p.t === 'NUM') || ins.length > 6 || !ins.length || !outs.length) return null;
   P.forEach(p => { delete p.stuck; delete p.cur; }); const rows = [];
   for (let k = 0; k < 1 << ins.length; k++) { const v = ins.map((_, j) => k >> j & 1), e = new Engine(d); e.set(Object.fromEntries(ins.map((p, j) => [p.id, v[j]]))); if (!e.settle()) return null; const o = outs.map(p => e.val(p.id)); rows.push([v, o]); }
