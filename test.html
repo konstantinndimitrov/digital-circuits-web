@@ -1,5 +1,5 @@
 <!doctype html><meta charset="utf-8"><title>Проверка</title><pre id="o"></pre>
-<script src="engine.js"></script><script src="data/c4.js"></script><script src="data/c3.js"></script><script src="data/t4.js"></script><script src="data/c12.js"></script><script src="data/c5.js"></script><script src="data/c67.js"></script><script src="data/l4.js"></script><script src="learn.js"></script><script>
+<script src="engine.js"></script><script src="schem.js"></script><script src="data/c4.js"></script><script src="data/c3.js"></script><script src="data/t4.js"></script><script src="data/c12.js"></script><script src="data/c5.js"></script><script src="data/c67.js"></script><script src="data/l3.js"></script><script src="data/l4.js"></script><script src="data/l4b.js"></script><script src="learn.js"></script><script>
 // Пуска всяка схема без интерфейс и я сравнява с очакваното поведение.
 let out = [], bad = 0, n = 0; const t0 = performance.now();
 const ok = (c, m) => { n++; if (!c) { bad++; out.push('ГРЕШКА ' + m); } };
@@ -33,6 +33,7 @@ for (const u of UNITS) u.b.forEach((b, k) => { const w = `${u.id}[${k}]`; try {
   if (b.table) ok(b.table.every(r => r.length === b.table[0].length), w + ': крива таблица');
   if (b.fill) ok(b.fill.rows.every(r => r.length === b.fill.head.length), w + ': крива таблица');
   if (b.draw) { const d = b.draw, N = d.C.length; for (const i in d) if (i !== 'kind') { ok(d[i].length === N, `${w}: ${i} е с дължина ${d[i].length}, а не ${N}`); if (i !== 'C') for (let j = 1; j < N; j++) if (d.C[j] !== d.C[j - 1] && (d.kind === 'latch' || d.C[j] === '1')) ok(d[i][j] === d[i][j - 1], `${w}: ${i} се сменя точно на фронта в ${j}`); } }
+  for (const s of [u.title, u.goal, ...u.cards.flat(), ...(function f(x) { return typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(f) : x && typeof x === 'object' ? Object.entries(x).flatMap(([k, y]) => k === 'sim' || k === 'draw' ? [] : f(y)) : []; })(b)]) { const r = prose(s); ok(!/[_^{}]|\*\*|\[\[|undefined/.test(r.replace(/<[^>]+>/g, '')), `${w}: неоформен текст „${r.slice(0, 80)}“`); for (const m of s.matchAll(/\[\[(.+?)\]\]/g)) ok(LESSONS.some(l => l.id === m[1]), `${w}: липсва ${m[1]}`); }
   if (typeof b === 'string') for (const m of b.matchAll(/\[\[(.+?)\]\]/g)) ok(LESSONS.some(l => l.id === m[1]), `${w}: липсва ${m[1]}`);
   if (b.go) { const src = typeof b.sim === 'string' ? CIRC[b.sim] : b.sim, d = parse(src.c); d.init = src.init; const e = new Engine(d); e.settle(); let t = 0;
     for (const [n, f, seq, live] of b.go) { goals++; const v = () => f(viewOf(e, d, t)); ok(!v(), `${w} "${n}": изпълнена е още преди решението`); for (const s of seq) { e.runTo(e.t + 200); e.set(s); if (live) for (let i = 0; i < 60; i++) e.step(); else ok(e.settle(), w + ' трепти'); } ok(v(), `${w} "${n}": решението не я изпълнява`); t = e.t; } }

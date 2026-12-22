@@ -2,7 +2,7 @@
 // Блокове: текст | {ask,opts,a,why} | {sim,go:[[текст, проверка(v), решение, трептящо?]]} | {order,q} | {draw,q} | {fill,q} | {say,key} | {table,cap} | {sym} {setup} {ms}
 // В текста: „= “ определение, „! “ внимание, „+ “ извън учебника, **удебелено**, [[4.7]] връзка към схема.
 const UNITS = LEARN.flatMap(c => c.units.map(u => ({ ...u, c }))), unitById = Object.fromEntries(UNITS.map(u => [u.id, u]));
-const md = s => html(s).replace(/_\{([^}]+)\}/g, '<sub>$1</sub>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\[\[([\d.]+[аб]?)\]\]/g, '<a href="#/s/$1">фиг. $1</a>');
+const md = s => html(s).replace(/_\{([^}]+)\}/g, '<sub>$1</sub>').replace(/\^(?:\{([^}]+)\}|(\w))/g, '<sup>$1$2</sup>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\[\[([\d.]+[аб]?)\]\]/g, '<a href="#/s/$1">фиг. $1</a>');
 const prose = t => t.split(/\n\n+/).map(p => { const L = p.split('\n'), li = r => L.map(x => `<li>${md(x.replace(r, ''))}</li>`).join('');
   if (/^### /.test(p)) return `<h3>${md(p.slice(4))}</h3>`; if (/^## /.test(p)) return `<h2>${md(p.slice(3))}</h2>`;
   if (/^- /.test(p)) return `<ul>${li(/^- /)}</ul>`; if (/^\d\. /.test(p)) return `<ol>${li(/^\d\. /)}</ol>`;
@@ -21,10 +21,10 @@ const due = () => { const t = today(); return Object.entries(allCards()).filter(
 
 // --- начало на раздела ---
 function learnHome() {
-  main.className = 'home learnhome'; const n = due().length, tot = Object.keys(allCards()).filter(cardOf).length, next = UNITS.find(u => !prog(u.id).done);
-  main.innerHTML = `<div class="hh"><h1>Учи теорията</h1><p>Във всеки урок първо пробваш, после разбираш защо, накрая се проверяваш. Сгрешеното се връща като карта за преговор.</p><div class="row">${next ? `<a class="b pri" href="#/u/${next.id}">${prog(UNITS[0].id).act.length ? 'Продължи' : 'Започни'}: ${html(next.title)}</a>` : ''}${tot ? `<a class="b${n || next ? '' : ' pri'}" href="#/u/cards">${n ? `Преговор: ${n} за днес` : `Карти: ${tot}`}</a>` : ''}</div></div>
-  ${LEARN.map(c => { const d = c.units.filter(u => prog(u.id).done).length; return `<section><h2><b>${c.ch}</b>${c.title}</h2><p class="sub">${html(c.lead)} Стр. ${c.pages[0]}–${c.pages[1]}. Минати: ${d} от ${c.units.length}.</p><ol class="ul">${c.units.map((u, i) => { const p = prog(u.id), N = u.b.filter(isAct).length; return `<li><a href="#/u/${u.id}" class="${p.done ? 'ok' : ''}"><em>${p.done ? '✓' : i + 1}</em><span><b>${html(u.title)}</b><small>${md(u.goal)}</small></span><i>${p.done ? 'минат' : p.act.length ? `${p.act.length} от ${N}` : `около ${u.min} мин`}</i></a></li>`; }).join('')}</ol></section>`; }).join('')}
-  <p class="sub">Готова е темата за тригерите. Останалите теми са достъпни като <a href="#/">схеми</a> и <a href="#/p/3">страници от учебника</a>.</p>`;
+  main.className = 'home learnhome'; const n = due().length, tot = Object.keys(allCards()).filter(cardOf).length, seen = UNITS.map(u => prog(u.id)), at = Math.max(0, seen.findLastIndex(p => p.act.length || p.done)), next = UNITS.slice(at).find(u => !prog(u.id).done) || UNITS.find(u => !prog(u.id).done);
+  main.innerHTML = `<div class="hh"><h1>Учи теорията</h1><p>Във всеки урок първо пробваш, после разбираш защо, накрая се проверяваш. Сгрешеното се връща като карта за преговор.</p><div class="row">${next ? `<a class="b pri" href="#/u/${next.id}">${seen.some(p => p.act.length || p.done) ? 'Продължи' : 'Започни'}: ${html(next.title)}</a>` : ''}${tot ? `<a class="b${n || next ? '' : ' pri'}" href="#/u/cards">${n ? `Преговор: ${n} за днес` : `Карти: ${tot}`}</a>` : ''}</div></div>
+  ${LEARN.map((c, k) => { const d = c.units.filter(u => prog(u.id).done).length, all = UNITS.filter(u => u.c.ch === c.ch); return `${LEARN[k - 1]?.ch === c.ch ? '' : `<h2 class="chh" id="ch${c.ch}">${html(BOOK[c.ch - 1][0])}<small>${all.filter(u => prog(u.id).done).length} от ${all.length} урока</small></h2>`}<section><h3><b>${c.sec}</b>${html(c.title)}</h3><p class="sub">${html(c.lead)} Стр. ${c.pages[0]}–${c.pages[1]}. Минати: ${d} от ${c.units.length}.</p><ol class="ul">${c.units.map((u, i) => { const p = prog(u.id), N = u.b.filter(isAct).length; return `<li><a href="#/u/${u.id}" class="${p.done ? 'ok' : ''}"><em>${p.done ? '✓' : i + 1}</em><span><b>${html(u.title)}</b><small>${md(u.goal)}</small></span><i>${p.done ? 'минат' : p.act.length ? `${p.act.length} от ${N}` : `около ${u.min} мин`}</i></a></li>`; }).join('')}</ol></section>`; }).join('')}
+  <p class="sub">Готови са глави 3 и 4. Останалите глави са достъпни като <a href="#/">схеми</a> и <a href="#/p/3">страници от учебника</a>.</p>`;
 }
 
 // --- урок ---
