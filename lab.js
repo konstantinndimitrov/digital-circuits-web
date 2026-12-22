@@ -54,7 +54,7 @@ class Lab {
       ${edit ? `<div class="pal" aria-label="Елементи"></div>` : ''}
       <div class="presets"></div>
       <div class="msg" role="status" hidden></div>
-      <div class="board"><div class="canvas"></div><div class="zoom"><button data-a="zi" aria-label="Увеличи">+</button><button data-a="zo" aria-label="Намали">−</button><button data-a="zf" aria-label="Побери целия чертеж">⤢</button></div>
+      <div class="board"><div class="canvas"></div><div class="zoom"><button data-a="zi" aria-label="Увеличи">+</button><button data-a="zo" aria-label="Намали">−</button><button data-a="zf" class="zt" title="Побери целия чертеж">Побери</button><button data-a="full" title="Цял екран" aria-label="Цял екран" aria-pressed="false">⤢</button></div>
       <div class="key"><span class="v1">1</span><span class="v0">0</span><span class="v2">X неизвестно</span><span class="v3">Z изключен</span></div></div>
       <section class="scope"><header><h3>Логически анализатор</h3><span class="info"></span><span class="sb"><button data-a="si" aria-label="Увеличи времето">+</button><button data-a="so" aria-label="Намали времето">−</button><button data-a="sf">Всичко</button><button data-a="sl">Следвай</button></span></header><div class="sw"><canvas aria-label="Времедиаграма"></canvas></div></section>`;
     this.sch = new Schematic($('.canvas', root), { style: store.get('style', 'book') });
@@ -63,8 +63,15 @@ class Lab {
     root.addEventListener('input', e => { const k = e.target.dataset.i; if (k) this.opt(k, e.target); });
     $('[data-i=ids]', root).checked = store.get('ids', false); $('.canvas', root).classList.toggle('ids', store.get('ids', false));
     $('[data-i=style]', root).value = this.sch.style; $('[data-i=period]', root).value = this.period; $('[data-i=speed]', root).value = this.s2p(this.speed);
+    root.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) this.full(false); });
+    root.addEventListener('keydown', e => { if (e.key === 'Escape' && root.classList.contains('full')) this.full(false); });
     this.pointer(); this.load(text); this.labels();
     this.raf = requestAnimationFrame(this.loop = t => { this.tick(t); if (root.isConnected) this.raf = requestAnimationFrame(this.loop); });
+  }
+  full(on) { // запълва прозореца; където браузърът позволява, и целия екран (iPhone не позволява)
+    const r = this.root, b = $('[data-a=full]', r); r.classList.toggle('full', on); b.textContent = on ? '✕' : '⤢'; b.title = on ? 'Изход от цял екран (Esc)' : 'Цял екран'; b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', on);
+    if (on) r.requestFullscreen?.().catch(() => {}); else if (document.fullscreenElement === r) document.exitFullscreen();
+    this.sch.fit();
   }
   s2p(s) { return Math.round(Math.log(s / 10) / Math.log(1000) * 100); }
   load(text, keep) { this.doc = mkDoc(text, this.init); this.text = text; this.build(keep); }
@@ -104,7 +111,7 @@ class Lab {
   act(a) {
     const s = this.sch, c = this.scope;
     ({ pause: () => { this.paused = !this.paused; }, step: () => { this.paused = true; this.pump(true); }, pulse: () => this.pulse(1), run: () => { this.running = !this.running; if (this.running) { this.paused = false; this.queue = []; this.say(''); } },
-      reset: () => { for (const p of Object.values(this.doc.parts)) delete p.cur; this.say(''); this.power(); }, zi: () => s.zoom(.8), zo: () => s.zoom(1.25), zf: () => s.fit(), si: () => c.zoom(.6, 1), so: () => c.zoom(1.6, 1), sf: () => c.fit(), sl: () => { c.follow = true; c.draw(); },
+      reset: () => { for (const p of Object.values(this.doc.parts)) delete p.cur; this.say(''); this.power(); }, zi: () => s.zoom(.8), zo: () => s.zoom(1.25), zf: () => s.fit(), full: () => this.full(!this.root.classList.contains('full')), si: () => c.zoom(.6, 1), so: () => c.zoom(1.6, 1), sf: () => c.fit(), sl: () => { c.follow = true; c.draw(); },
       toedit: () => { store.set('draft', { text: toText(this.doc), init: this.init, name: this.lesson.title }); location.hash = '#/editor'; }, svg: () => this.export(), fault: () => this.hide() }[a] || (() => {}))(); this.labels();
   }
   // опашка от действия: {set} | {wait}
