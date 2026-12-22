@@ -1,0 +1,30 @@
+<!doctype html><meta charset="utf-8"><title>Проверка</title><pre id="o"></pre>
+<script src="engine.js"></script><script src="data/c4.js"></script><script src="data/c3.js"></script><script src="data/t4.js"></script><script src="data/c12.js"></script><script src="data/c5.js"></script><script src="data/c67.js"></script><script>
+// Пуска всяка схема без интерфейс и я сравнява с очакваното поведение.
+let out = [], bad = 0, n = 0; const t0 = performance.now();
+const ok = (c, m) => { n++; if (!c) { bad++; out.push('ГРЕШКА ' + m); } };
+const pulse = (e, c, low) => { e.set({ [c]: low ? 0 : 1 }); ok(e.settle(), 'трепти'); e.set({ [c]: low ? 1 : 0 }); e.settle(); };
+const play = (e, l, p) => { const clk = Object.values(e.doc.parts).find(q => q.clk); for (const s of p.seq || []) { e.set(s); if (!e.settle()) return false; } for (let k = 0; k < (p.clk || 0); k++) pulse(e, clk.id, clk.v); for (const s of p.then || []) { e.set(s); e.settle(); } return true; };
+for (const l of LESSONS) { const c = CIRC[l.id]; if (!c) continue;
+  try {
+    const mk = () => { const d = parse(c.c); d.init = c.init; return new Engine(d); };
+    const e = mk();
+    for (const p of Object.values(e.doc.parts)) { const pins = pinList(p).filter(q => !isOut(p, q)).map(q => q.id);
+      for (const k in p.in) { ok(pins.includes(k), `${l.id} ${p.id}: няма извод ${k}`); const r = netOf(e.doc, p.in[k]); ok(r === '0' || r === '1' || e.nets[r], `${l.id} ${p.id}.${k}: няма мрежа ${p.in[k]}`); }
+      for (const k of pins) ok(k in p.in, `${l.id} ${p.id}: свободен извод ${k}`); }
+    for (const r in l.roles || {}) ok(e.doc.parts[r], `${l.id}: роля за липсващ ${r}`);
+    for (const x in e.nets) ok(e.nets[x].v !== 2 || /Z/.test(l.id), `${l.id}: ${x} е неизвестно в началото`);
+    const v0 = JSON.stringify(Object.values(e.nets).map(x => x.v)); for (const q of e.parts) if (q.T.eval) { const { o, i } = e.evalPart(q, false); e.schedule(q, o, i); } ok(e.next() === Infinity, l.id + ': началото не е устойчиво');
+    if (l.truth) { const ins = Object.values(e.doc.parts).filter(p => p.t === 'IN').map(p => p.id), N = ins.length, all = N <= 9;
+      for (let j = 0; j < (all ? 1 << N : 600); j++) { const r = all ? j : Math.random() * 2 ** N, i = Object.fromEntries(ins.map((k, b) => [k, Math.floor(r / 2 ** b) % 2])); if (!all && j % 3 === 0) ins.forEach(k => { if (k[0] === 'n' && Math.random() < .7) i[k] = 1; }); Object.assign(i, l.truthOnly);
+        e.set(i); ok(e.settle(), l.id + ' трепти'); const w = l.truth(i); for (const k in w) ok(e.val(k) === w[k], `${l.id} ${JSON.stringify(i)}: ${k}=${e.val(k)} вместо ${w[k]}`); } }
+    if (l.states) { const e = mk(), clk = Object.values(e.doc.parts).find(q => q.clk); l.states.seq.forEach((w, k) => { pulse(e, clk.id, l.states.low); const g = l.states.nets.reduce((s, x, b) => s + e.val(x) * 2 ** b, 0); ok(g === w, `${l.id} импулс ${k + 1}: ${g} вместо ${w}`); }); }
+    for (const p of l.presets || []) for (const start of [0, 1]) for (let r = 0; r < 3; r++) { const e = mk(); if (start) for (const x of l.presets) if (x !== p && !x.race) { play(e, l, x); break; }
+      const before = k => e.val(k), q = before('Q'), h = Array.isArray(p.hold) ? p.hold.map(before) : null; const pl = play(e, l, p); if (l.osc && !pl) continue; ok(pl, `${l.id} "${p.n}" трепти`);
+      for (const k in p.exp || {}) ok(e.val(k) === p.exp[k], `${l.id} "${p.n}": ${k}=${e.val(k)} вместо ${p.exp[k]}`);
+      if (p.flip) ok(e.val('Q') === 1 - q, `${l.id} "${p.n}": не се обърна`); if (p.hold === 1) ok(e.val('Q') === q, `${l.id} "${p.n}": не се запази`); if (h) h.forEach((v, k) => ok(v === e.val(p.hold[k]), `${l.id} "${p.n}": промени ${p.hold[k]}`));
+      if ('Q' in e.doc.parts && 'Qn' in e.doc.parts && p.exp?.Q !== p.exp?.Qn) ok(e.val('Q') !== e.val('Qn'), `${l.id} "${p.n}": Q=~Q`); }
+  } catch (x) { bad++; out.push(`ГРЕШКА ${l.id}: ${x.stack.slice(0, 300)}`); }
+}
+document.getElementById('o').textContent = `${LESSONS.length} урока, ${LESSONS.filter(l => CIRC[l.id]).length} схеми, ${n} проверки, ${bad} грешки, ${Math.round(performance.now() - t0)} ms\n` + [...new Set(out)].slice(0, 60).join('\n');
+</script>
