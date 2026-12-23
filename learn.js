@@ -22,7 +22,7 @@ const due = () => { const t = today(); return Object.entries(allCards()).filter(
 // --- начало на раздела ---
 function learnHome() {
   main.className = 'home learnhome'; const n = due().length, tot = Object.keys(allCards()).filter(cardOf).length, seen = UNITS.map(u => prog(u.id)), at = Math.max(0, seen.findLastIndex(p => p.act.length || p.done)), next = UNITS.slice(at).find(u => !prog(u.id).done) || UNITS.find(u => !prog(u.id).done);
-  main.innerHTML = `<div class="hh"><h1>Учи теорията</h1><p>Във всеки урок първо пробваш, после разбираш защо, накрая се проверяваш. Сгрешеното се връща като карта за преговор.</p><div class="row">${next ? `<a class="b pri" href="#/u/${next.id}">${seen.some(p => p.act.length || p.done) ? 'Продължи' : 'Започни'}: ${html(next.title)}</a>` : ''}${tot ? `<a class="b${n || next ? '' : ' pri'}" href="#/u/cards">${n ? `Преговор: ${n} за днес` : `Карти: ${tot}`}</a>` : ''}</div></div>
+  main.innerHTML = `<div class="hh"><h1>Учи теорията</h1><p>Във всеки урок първо пробваш, после разбираш защо, накрая се проверяваш. Сгрешеното се връща като карта за преговор.</p><div class="row">${next ? `<a class="b pri" href="#/u/${next.id}">${seen.some(p => p.act.length || p.done) ? 'Продължи' : 'Започни'}: ${html(next.title)}</a>` : ''}${tot ? `<a class="b${n || next ? '' : ' pri'}" href="#/u/cards">${n ? `Преговор: ${n} за днес` : `Карти: ${tot}`}</a>` : ''}<a class="b" href="#/u/exam">${store.get('exam') ? 'Продължи изпита' : 'Пробен изпит'}</a></div></div>
   ${LEARN.map((c, k) => { const d = c.units.filter(u => prog(u.id).done).length, all = UNITS.filter(u => u.c.ch === c.ch); return `${LEARN[k - 1]?.ch === c.ch ? '' : `<h2 class="chh" id="ch${c.ch}">${html(BOOK[c.ch - 1][0])}<small>${all.filter(u => prog(u.id).done).length} от ${all.length} урока</small></h2>`}<section><h3><b>${c.sec}</b>${html(c.title)}</h3><p class="sub">${html(c.lead)} Стр. ${c.pages[0]}–${c.pages[1]}. Минати: ${d} от ${c.units.length}.</p><ol class="ul">${c.units.map((u, i) => { const p = prog(u.id), N = u.b.filter(isAct).length; return `<li><a href="#/u/${u.id}" class="${p.done ? 'ok' : ''}"><em>${p.done ? '✓' : i + 1}</em><span><b>${html(u.title)}</b><small>${md(u.goal)}</small></span><i>${p.done ? 'минат' : p.act.length ? `${p.act.length} от ${N}` : `около ${u.min} мин`}</i></a></li>`; }).join('')}</ol></section>`; }).join('')}
   <p class="sub">Готови са глави 3 и 4. Останалите глави са достъпни като <a href="#/">схеми</a> и <a href="#/p/3">страници от учебника</a>.</p>`;
 }
@@ -72,19 +72,24 @@ function orderB(d, b, done) {
 }
 // Отговорът за диаграмите се смята, не се пише на ръка.
 const waveQ = w => { let q = 0; return [...w.C].map((c, i) => { const up = i && c === '1' && w.C[i - 1] === '0', x = n => +w[n][i - 1]; if (w.kind === 'latch') { if (c === '1') q = +w.D[i]; } else if (up) q = w.kind === 'rise' ? x('D') : w.kind === 't' ? q ^ x('T') : x('J') ? (x('K') ? 1 - q : 1) : x('K') ? 0 : q; return q; }); };
-function drawB(d, b, done) {
-  const w = b.draw, ins = Object.keys(w).filter(k => k !== 'kind'), N = w.C.length, ans = waveQ(w), me = Array(N).fill(0), X = 34, W = 26, H = 44, full = X + N * W + 6, y = r => 12 + r * H; let shown = false;
+// Поле за чертане на Q. me се променя на място; put се вика при всяка промяна.
+function waveUI(box, w, me, put) {
+  const ins = Object.keys(w).filter(k => k !== 'kind'), N = w.C.length, ans = waveQ(w), X = 34, W = 26, H = 44, full = X + N * W + 6, y = r => 12 + r * H;
   const path = (a, r) => { let p = ''; a.forEach((v, i) => { const Y = y(r) + (+v ? 0 : 24); p += `${i ? 'L' : 'M'}${X + i * W} ${Y}L${X + (i + 1) * W} ${Y}`; }); return p; };
   const ed = [...w.C].map((c, i) => i && c === '1' && w.C[i - 1] === '0' ? i : 0).filter(Boolean), R = ins.length;
-  const draw = () => { $('.wv', d).innerHTML = `<svg viewBox="0 0 ${full} ${y(R) + 34}" style="min-width:${Math.min(full, 560)}px" role="img" aria-label="Времедиаграма">${ed.map(i => `<path class="edge" d="M${X + i * W} 4V${y(R) + 30}"/>`).join('')}${ins.map((n, r) => `<text x="4" y="${y(r) + 18}">${n}</text><path class="w" d="${path([...w[n]], r)}"/>`).join('')}<text x="4" y="${y(R) + 18}">Q</text>${shown ? ans.map((v, i) => v !== me[i] ? `<rect class="err" x="${X + i * W}" y="${y(R) - 4}" width="${W}" height="32"/>` : '').join('') + `<path class="w a" d="${path(ans, R)}"/>` : ''}<path class="w me" d="${path(me, R)}"/>${me.map((v, i) => `<rect class="hit" data-c="${i}" x="${X + i * W}" y="${y(R) - 8}" width="${W}" height="40" tabindex="0" role="switch" aria-checked="${!!v}" aria-label="Q, интервал ${i + 1}"/>`).join('')}</svg>`; };
-  d.innerHTML = `<h4>Начертай Q</h4><p class="q">${md(b.q)}</p><p class="hint">Натискай или плъзгай по реда Q, за да го вдигаш и сваляш.</p><div class="wv"></div><div class="row"><button class="b pri" data-chk>Провери</button><button class="b" data-clr>Изчисти</button></div><div class="out"></div>`; draw();
-  let pen = null, at = 0; const box = $('.wv', d), cell = e => document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-c]');
-  const put = (i, v) => { if (me[i] !== v) { me[i] = v; shown = false; $('.out', d).innerHTML = ''; draw(); } };
-  box.onpointerdown = e => { const c = cell(e); if (!c || !d.contains(c)) return; e.preventDefault(); at = +c.dataset.c; pen = 1 - me[at]; put(at, pen); };
-  box.onpointermove = e => { if (pen === null || !e.buttons) { pen = null; return; } const c = cell(e); if (!c || !d.contains(c)) return; const i = +c.dataset.c; while (at !== i) { at += Math.sign(i - at); put(at, pen); } }; box.onpointerup = box.onpointercancel = () => { pen = null; };
-  box.onkeydown = e => { const c = e.target.closest('[data-c]'); if (!c) return; const i = +c.dataset.c; if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); put(i, 1 - me[i]); $(`[data-c="${i}"]`, box).focus(); } const j = { ArrowRight: i + 1, ArrowLeft: i - 1 }[e.key]; if (j !== undefined) { e.preventDefault(); $(`[data-c="${j}"]`, box)?.focus(); } };
-  $('[data-chk]', d).onclick = () => { const bad = ans.filter((v, i) => v !== me[i]).length; shown = true; draw(); $('.out', d).innerHTML = res(!bad, bad ? `Различават се ${bad} от ${N} интервала, оцветени са. Пунктирът е верният ход. Поправи ги и провери пак.` : 'Q е точно такъв.'); if (!bad) done(); };
-  $('[data-clr]', d).onclick = () => { me.fill(0); shown = false; $('.out', d).innerHTML = ''; draw(); };
+  const draw = shown => { box.innerHTML = `<svg viewBox="0 0 ${full} ${y(R) + 34}" style="min-width:${Math.min(full, 560)}px" role="img" aria-label="Времедиаграма">${ed.map(i => `<path class="edge" d="M${X + i * W} 4V${y(R) + 30}"/>`).join('')}${ins.map((n, r) => `<text x="4" y="${y(r) + 18}">${n}</text><path class="w" d="${path([...w[n]], r)}"/>`).join('')}<text x="4" y="${y(R) + 18}">Q</text>${shown ? ans.map((v, i) => v !== me[i] ? `<rect class="err" x="${X + i * W}" y="${y(R) - 4}" width="${W}" height="32"/>` : '').join('') + `<path class="w a" d="${path(ans, R)}"/>` : ''}<path class="w me" d="${path(me, R)}"/>${put ? me.map((v, i) => `<rect class="hit" data-c="${i}" x="${X + i * W}" y="${y(R) - 8}" width="${W}" height="40" tabindex="0" role="switch" aria-checked="${!!v}" aria-label="Q, интервал ${i + 1}"/>`).join('') : ''}</svg>`; };
+  if (!put) return { draw, ans, N };
+  let pen = null, at = 0; const cell = e => document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-c]'), set = (i, v) => { if (me[i] !== v) { me[i] = v; put(); draw(); } };
+  box.onpointerdown = e => { const c = cell(e); if (!c || !box.contains(c)) return; e.preventDefault(); at = +c.dataset.c; pen = 1 - me[at]; set(at, pen); };
+  box.onpointermove = e => { if (pen === null || !e.buttons) { pen = null; return; } const c = cell(e); if (!c || !box.contains(c)) return; const i = +c.dataset.c; while (at !== i) { at += Math.sign(i - at); set(at, pen); } }; box.onpointerup = box.onpointercancel = () => { pen = null; };
+  box.onkeydown = e => { const c = e.target.closest('[data-c]'); if (!c) return; const i = +c.dataset.c; if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); set(i, 1 - me[i]); $(`[data-c="${i}"]`, box).focus(); } const j = { ArrowRight: i + 1, ArrowLeft: i - 1 }[e.key]; if (j !== undefined) { e.preventDefault(); $(`[data-c="${j}"]`, box)?.focus(); } };
+  return { draw, ans, N };
+}
+function drawB(d, b, done) {
+  d.innerHTML = `<h4>Начертай Q</h4><p class="q">${md(b.q)}</p><p class="hint">Натискай или плъзгай по реда Q, за да го вдигаш и сваляш.</p><div class="wv"></div><div class="row"><button class="b pri" data-chk>Провери</button><button class="b" data-clr>Изчисти</button></div><div class="out"></div>`;
+  const me = Array(b.draw.C.length).fill(0), { draw, ans, N } = waveUI($('.wv', d), b.draw, me, () => { $('.out', d).innerHTML = ''; }); draw();
+  $('[data-chk]', d).onclick = () => { const bad = ans.filter((v, i) => v !== me[i]).length; draw(true); $('.out', d).innerHTML = res(!bad, bad ? `Различават се ${bad} от ${N} интервала, оцветени са. Пунктирът е верният ход. Поправи ги и провери пак.` : 'Q е точно такъв.'); if (!bad) done(); };
+  $('[data-clr]', d).onclick = () => { me.fill(0); $('.out', d).innerHTML = ''; draw(); };
 }
 function fillB(d, b, done) {
   const { head, rows } = b.fill, m = head.length - 1, me = rows.map(() => null);
@@ -127,4 +132,4 @@ function cards(all) {
     const g = e.target.closest('[data-g]'); if (!g) return; const k = q.shift(), { b, d } = allCards()[k], v = +g.dataset.g;
     if (v === 0) { setCard(k, 0, today()); q.push(k); } else if (v === 1 || d <= today()) { const nb = v === 1 ? Math.max(1, b) : Math.min(GAPS.length - 1, b + 1); setCard(k, nb, today() + (v === 1 ? 1 : GAPS[nb])); } draw(); $('[data-flip]', main)?.focus(); };
 }
-function learn(id) { if (id === 'cards') { cards(); return 'Карти за преговор'; } const u = unitById[id]; if (u) { unit(u); return u.title; } learnHome(); return 'Учи теорията'; }
+function learn(id) { if (id === 'cards') { cards(); return 'Карти за преговор'; } if (id === 'exam') return examPage(); if (id === 'result') return examResult(); const u = unitById[id]; if (u) { unit(u); return u.title; } learnHome(); return 'Учи теорията'; }

@@ -1,5 +1,5 @@
 <!doctype html><meta charset="utf-8"><title>Проверка</title><pre id="o"></pre>
-<script src="engine.js"></script><script src="schem.js"></script><script src="data/f4.js"></script><script src="data/c4.js"></script><script src="data/c3.js"></script><script src="data/t4.js"></script><script src="data/c12.js"></script><script src="data/c5.js"></script><script src="data/c67.js"></script><script src="data/l3.js"></script><script src="data/l4.js"></script><script src="data/l4b.js"></script><script src="learn.js"></script><script>
+<script src="engine.js"></script><script src="schem.js"></script><script src="data/f4.js"></script><script src="data/c4.js"></script><script src="data/c3.js"></script><script src="data/t4.js"></script><script src="data/c12.js"></script><script src="data/c5.js"></script><script src="data/c67.js"></script><script src="data/l3.js"></script><script src="data/l4.js"></script><script src="data/l4b.js"></script><script src="lab.js"></script><script src="learn.js"></script><script src="exam.js"></script><script>
 // Пуска всяка схема без интерфейс и я сравнява с очакваното поведение.
 let out = [], bad = 0, n = 0; const t0 = performance.now();
 const ok = (c, m) => { n++; if (!c) { bad++; out.push('ГРЕШКА ' + m); } };
@@ -38,5 +38,17 @@ for (const u of UNITS) u.b.forEach((b, k) => { const w = `${u.id}[${k}]`; try {
   if (b.go) { const src = typeof b.sim === 'string' ? CIRC[b.sim] : b.sim, d = parse(src.c); d.init = src.init; const e = new Engine(d); e.settle(); let t = 0;
     for (const [n, f, seq, live] of b.go) { goals++; const v = () => f(viewOf(e, d, t)); ok(!v(), `${w} "${n}": изпълнена е още преди решението`); for (const s of seq) { e.runTo(e.t + 200); e.set(s); if (live) for (let i = 0; i < 60; i++) e.step(); else ok(e.settle(), w + ' трепти'); } ok(v(), `${w} "${n}": решението не я изпълнява`); t = e.t; } }
 } catch (x) { bad++; out.push(`ГРЕШКА ${w}: ${x.stack.slice(0, 300)}`); } });
-document.getElementById('o').textContent = `Учи: ${UNITS.length} урока, ${goals} задачи. ${LESSONS.length} фигури, ${LESSONS.filter(l => CIRC[l.id]).length} схеми, ${n} проверки, ${bad} грешки, ${Math.round(performance.now() - t0)} ms\n` + [...new Set(out)].slice(0, 60).join('\n');
+// Пробен изпит: верният отговор дава пълен брой точки, празният нула, а въпросите не се повтарят.
+let exams = 0;
+for (const x of EX_SKIP) ok(UNITS.flatMap(u => u.b).filter(b => exText(b).startsWith(x)).length === 1, `изпит: „${x}“ не сочи точно една задача`);
+for (const id of EX_COMB) ok(exUnit(id), 'изпит: няма урок за ' + id);
+for (const secs of [LEARN.map(c => c.id), ...LEARN.map(c => [c.id])]) for (const n of [10, 30]) for (const say of [true, false]) try { exams++;
+  const q = exMake({ secs, n, say }), w = `изпит ${secs} ${n}`; ok(q.length && q.length <= n && (secs.length === 1 || q.length === n), w + ': брой ' + q.length); ok(new Set(q.map(x => x.key)).size === q.length, w + ': повторен въпрос'); ok(say || q.every(x => x.t !== 'say'), w + ': писмен въпрос'); ok(JSON.stringify(JSON.parse(JSON.stringify(q))) === JSON.stringify(q), w + ': не се записва');
+  for (const x of q) { const r = exRight(x), a = x.t === 'wave' ? { me: r, on: true } : r; ok(secs.includes(x.s), w + ': чужда тема'); ok(exScore(x, a) === 1, `${w} ${x.key}: верният отговор не дава точки`); ok(!exHas(x, exBlank(x)) && exScore(x, exBlank(x)) === 0, `${w} ${x.key}: празният отговор`);
+    if (n === 30) for (const edit of [true, false]) { const h = document.createElement('div'); exQuestion(h, x, exBlank(x), () => {}, edit); ok(h.textContent.trim() && !/undefined|NaN/.test(h.textContent), `${w} ${x.key}: не се показва`); }
+    if (x.t === 'circ') { const t = LESSONS.find(l => l.id === x.id).truth?.(x.inp); ok(!r.includes(2), x.key + ': неизвестен изход'); if (t) x.outs.forEach((o, i) => { if (o in t) ok(t[o] === r[i], `${w} ${x.key}: ${o}`); }); }
+    if (x.t === 'state') ok(!r.some(v => v > 1), x.key + ': неясно състояние');
+    if (x.t === 'wave') for (let j = 1; j < 20; j++) if (x.w.C[j] !== x.w.C[j - 1]) for (const i in x.w) if (!'kindC'.includes(i)) ok(x.w[i][j] === x.w[i][j - 1], x.key + ': вход се сменя на фронта'); }
+} catch (e) { bad++; out.push(`ГРЕШКА изпит ${secs}: ${e.stack.slice(0, 300)}`); }
+document.getElementById('o').textContent = `Изпити: ${exams}. Учи: ${UNITS.length} урока, ${goals} задачи. ${LESSONS.length} фигури, ${LESSONS.filter(l => CIRC[l.id]).length} схеми, ${n} проверки, ${bad} грешки, ${Math.round(performance.now() - t0)} ms\n` + [...new Set(out)].slice(0, 60).join('\n');
 </script>
