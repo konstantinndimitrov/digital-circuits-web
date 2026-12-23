@@ -30,7 +30,7 @@ em{font-style:normal;font-family:var(--mono);font-size:13px;color:var(--mut);pad
 #main{min-width:0;outline:0}
 .home{padding:32px clamp(16px,3vw,44px) 60px}.hh{max-width:44rem;margin-bottom:30px}.hh h1{font-size:clamp(30px,4vw,42px)}.hh p{font-size:18px;color:var(--mut);margin:10px 0 18px}
 .home section{border-top:2px solid var(--ink);padding:14px 0 30px}.home h2{font-size:24px;display:flex;gap:12px;margin-bottom:14px}.home h2 b{color:var(--acc)}.gg{columns:min(330px,100%);column-gap:36px}.gg span{min-width:0;overflow-wrap:anywhere}.gg>div{break-inside:avoid;margin-bottom:20px}.gg h3{font-size:17px;margin-bottom:4px}.gg ul{list-style:none;margin:0;padding:0}
-.gg a{display:grid;grid-template-columns:62px 1fr;padding:6px 4px;color:var(--ink);text-decoration:none;border-bottom:1px solid var(--line);line-height:1.35}.gg a:hover{background:var(--accbg)}.gg a:not(.sim):not(.mod):not(.cas) span{color:var(--mut)}.sim span::after{content:"";display:inline-block;width:14px;height:8px;margin-left:7px;border:solid var(--acc);border-width:2px 2px 0 0;box-shadow:-7px 0 0 -0px transparent}
+.gg a{display:grid;grid-template-columns:62px 1fr;padding:6px 4px;color:var(--ink);text-decoration:none;border-bottom:1px solid var(--line);line-height:1.35}.gg a:hover{background:var(--accbg)}.gg a:not(.sim):not(.mod):not(.cas) span{color:var(--mut)}.gg .sim>span::after{content:"";display:inline-block;width:14px;height:8px;margin-left:7px;border:solid var(--acc);border-width:2px 2px 0 0;box-shadow:-7px 0 0 -0px transparent}
 .les{display:grid;grid-template-columns:minmax(0,1fr) 384px;align-items:start}.work{padding:18px 20px 30px;min-width:0}.lh{max-width:52rem;margin-bottom:12px}.where{color:var(--mut);margin:0 0 4px;font-size:15px}.lh h1{font-size:28px}.lead{margin:6px 0 0}
 .info{position:sticky;top:56px;height:calc(100vh - 56px);display:flex;flex-direction:column;background:var(--pane);border-left:1px solid var(--line)}.tabs{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:4px 8px 0}.tabs button{border:0;background:none;min-height:44px;padding:0 7px;border-bottom:3px solid transparent;color:var(--mut);font-size:15px}.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--acc);font-weight:600}
 .pane{flex:1;overflow:auto;padding:16px 18px 24px}.pane h3{font-size:18px;margin:18px 0 8px}.pane h3:first-child{margin-top:0}.pane h4{margin:18px 0 0}.pane ol,.pane ul{padding-left:22px;margin:0}.pane li{margin-bottom:8px}.trap li::marker{content:"!  ";font-weight:700;color:var(--hi)}.form{list-style:none;padding:0!important}.form li{font-family:var(--mono);font-size:15px;background:var(--bg);padding:6px 10px;border-radius:4px}
@@ -103,6 +103,15 @@ html:has(.lab.full){overflow:hidden}
 @media(min-width:901px){.ed .lab.full{display:grid;align-items:stretch;align-content:stretch}.ed .lab.full .board{grid-row:5}.ed .lab.full>.pal{align-content:start;overflow:auto}}
 @media(max-width:900px){.ed .lab.full .pal{max-height:22vh;overflow:auto;flex:none}}
 .t-KEY{cursor:pointer}.t-KEY:hover .lever,.t-KEY:focus-visible .lever{stroke:var(--acc);stroke-width:3.4}.t-KEY.on .lever{stroke:var(--hi)}.t-KEY .hitp{pointer-events:all}
+#side{padding:14px 10px 40px}
+#tree summary{grid-template-columns:18px 1fr auto;gap:8px;padding:9px 8px;font:400 15.5px/1.3 var(--ui)}#tree summary b{font-weight:400}#tree details[open]>summary{color:var(--acc)}#tree details[open]{margin-bottom:12px}
+#tree h4{margin:14px 8px 4px 34px;font:400 13px/1.3 var(--ui)}
+#tree details>a{display:block;margin-left:26px;padding:6px 8px;font-size:14.5px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tree details>a[aria-current]{font-weight:500;color:var(--acc)}
+#tree details>a.ok{position:relative;padding-right:26px}#tree details>a.ok::after{content:"✓";position:absolute;right:8px;color:var(--acc)}
+#tree .rd{grid-template-columns:18px 1fr;gap:8px;padding:9px 8px;font-size:15px}
+.gg a{grid-template-columns:1fr}.gg a.ok span::before{content:"✓ ";color:var(--acc)}
+@media(max-width:900px){#tree details>a{padding:10px 8px}}
 </style>
 <script>try{const t=JSON.parse(localStorage.getItem('ds.theme'));if(t)document.documentElement.dataset.theme=t}catch{}</script>
 <meta name="robots" content="noindex">
@@ -123,7 +132,7 @@ html:has(.lab.full){overflow:hidden}
   <p id="setm" role="status"></p><button type="button" class="b" id="setx">Затвори</button></form></dialog>
 <div id="light" hidden role="dialog" aria-label="Увеличена страница"><button class="ic" aria-label="Затвори">✕</button><img alt=""></div>
 <script src="engine.js"></script><script src="schem.js"></script><script src="scope.js"></script><script src="lab.js"></script><script src="editor.js"></script><script src="models.js"></script>
-<script src="data/book.js"></script><script src="data/f4.js"></script><script src="data/c4.js"></script><script src="data/c3.js"></script><script src="data/t4.js"></script><script src="data/c12.js"></script><script src="data/c5.js"></script><script src="data/c67.js"></script>
+<script src="data/book.js"></script><script src="data/names.js"></script><script src="data/f4.js"></script><script src="data/c4.js"></script><script src="data/c3.js"></script><script src="data/t4.js"></script><script src="data/c12.js"></script><script src="data/c5.js"></script><script src="data/c67.js"></script>
 <script src="data/l3.js"></script><script src="data/l4.js"></script><script src="data/l4b.js"></script><script src="vault.js"></script><script src="learn.js"></script><script src="app.js"></script>
 </body>
 </html>
