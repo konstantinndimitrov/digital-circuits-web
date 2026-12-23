@@ -20,7 +20,7 @@ function why(p, i, v, pin, val) {
   if (p.t === 'SRFF' && q) return `${f} фронт на C при S=${i.S}, R=${i.R}`; if (p.t === 'SRL' && q) return p.e === 0 ? `S=${i.S}, R=${i.R}` : `E=${i.E}, S=${i.S}, R=${i.R}`; if (p.t === 'DL' && q) return `E=1: изходът следва D=${'01XZ'[i.D]}`;
   if (p.t === 'CNT' && q) { if (i.MR === (p.kind === 161 ? 0 : 1) && p.kind !== 163) return 'асинхронно нулиране'; if (p.kind === 193 && i.L === 0) return 'асинхронно зареждане'; if (p.kind === 163 && i.SR === 0) return 'фронт на C: синхронно нулиране'; if (i.PE === 0) return 'фронт на C: зарежда D'; return 'активен фронт: брои'; }
   if (p.t === 'CNT') return /^T/.test(pin) ? 'пренос: броячът е в крайно състояние' : '';
-  if (p.t === 'SHR') return 'фронт на C: преместване с един разред'; if (p.t === 'TRI' || p.t === 'KEY') return i.EN === (p.en0 ? 0 : 1) ? 'отворен: пропуска входа' : 'затворен: висок импеданс';
+  if (p.t === 'SHR') return 'фронт на C: преместване с един разред'; if (p.t === 'KEY') return i.EN === 1 ? 'затворен ключ: пропуска входа' : 'отворен ключ: висок импеданс'; if (p.t === 'TRI') return i.EN === (p.en0 ? 0 : 1) ? 'отворен: пропуска входа' : 'затворен: висок импеданс';
   if (p.t === 'NPN' || p.t === 'PNP') return (i.G === 1) === (p.t === 'NPN') ? `базата е ${i.G}: транзисторът е отпушен` : `базата е ${i.G}: транзисторът е запушен`; if (p.t === 'LED') return v ? 'свети' : 'не свети';
   if (/^[NP]M$/.test(p.t)) return (i.G === 1) === (p.t === 'NM') ? `гейтът е ${i.G}: каналът провежда` : `гейтът е ${i.G}: каналът е запушен`; if (p.t === 'BUS') return v === 3 ? 'никой не дава сигнал' : v === 2 ? 'два изхода си противоречат' : p.pull && Object.keys(i).every(k => i[k] === 3 || k === 'a') ? 'никой не дърпа надолу, резисторът дава 1' : 'повтаря единствения активен източник';
   if (p.t === 'MUX') { const k = num(pick(i, 'A', p.n)); return i.E === 1 && p.en ? 'забранен от ~E' : `адрес ${k}: минава вход X${k}`; }
@@ -166,7 +166,16 @@ class Lab {
     h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
   }
   redraw() { const v = this.sch.view; this.sch.draw(this.doc, this.lesson.tags || []); this.sch.view = v; this.sch.box(); this.sch.sync(this.eng); this.mark(); this.onredraw?.(); }
-  click(id) { const p = this.doc.parts[id]; if (TYPES[p.t].src) { this.toggle(id); if (this.edit) this.select(id); } else this.select(id); }
+  keyInputs(p) { // кои входове да се сменят, за да се превключи ключът: пряк вход или адрес и разрешение на дешифратора
+    const D = this.doc, src = n => { const q = D.parts[(n || '').split('.')[0]]; return q?.t === 'IN' ? q.id : null; }, n = netOf(D, p.in.EN), on = this.eng.read(n) === 1;
+    if (src(n)) return { [src(n)]: on ? 0 : 1 };
+    const [id, y] = (n || '').split('.'), d = D.parts[id]; if (d?.t !== 'DEC' || d.low) return null;
+    const set = {}, put = (pin, v) => { const s = src(netOf(D, d.in[pin])); if (s) set[s] = v; }, g = d.g ? String(d.g).split(',') : [];
+    if (on) { if (g[0]) put(g[0].replace('~', ''), g[0][0] === '~' ? 1 : 0); }
+    else { for (let k = 0; k < d.n; k++) put('A' + k, +y.slice(1) >> k & 1); g.forEach(e => put(e.replace('~', ''), e[0] === '~' ? 0 : 1)); }
+    return Object.keys(set).length ? set : null;
+  }
+  click(id) { const p = this.doc.parts[id]; if (p.t === 'KEY') { const v = this.keyInputs(p); if (v) { this.setIn(v); this.touched = true; this.say(''); } } if (TYPES[p.t].src) { this.toggle(id); if (this.edit) this.select(id); } else this.select(id); }
   change(f) { this.undoStack.push(toText(this.doc)); if (this.undoStack.length > 60) this.undoStack.shift(); f(); const t = toText(this.doc), st = Object.fromEntries(Object.values(this.doc.parts).map(p => [p.id, p.cur])); this.doc = mkDoc(t); for (const k in st) if (this.doc.parts[k] && st[k] !== undefined) this.doc.parts[k].cur = st[k]; this.text = t; this.build(true); this.mark(); this.onedit?.(); }
   key(e) { const k = e.key.toLowerCase(), c = e.code; if (k === ' ') this.act('pause'); else if (k === '.') this.act('step'); else if (c === 'KeyC' && this.clk) this.act('pulse'); else if (c === 'KeyR' && this.clk) this.act('run'); else if (/^[1-9]$/.test(k)) { const p = Object.values(this.doc.parts).filter(p => TYPES[p.t].src)[k - 1]; if (!p) return; this.toggle(p.id); } else return; e.preventDefault(); }
 }
